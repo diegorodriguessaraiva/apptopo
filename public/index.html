@@ -1,0 +1,281 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Contenção de Encostas NBR — Anteprojeto assistido por IA</title>
+<style>
+  :root {
+    --verde: #1b5e20; --verde-claro: #e8f5e9; --terra: #6d4c41;
+    --cinza: #37474f; --borda: #d7dde2; --alerta: #b71c1c; --ok: #2e7d32;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; color: var(--cinza); background: #f4f6f7; }
+  header { background: linear-gradient(120deg, var(--verde), #33691e); color: #fff; padding: 28px 24px; }
+  header h1 { margin: 0 0 6px; font-size: 1.5rem; }
+  header p { margin: 0; opacity: .9; font-size: .95rem; max-width: 900px; }
+  main { max-width: 1080px; margin: 24px auto 60px; padding: 0 16px; }
+  .card { background: #fff; border: 1px solid var(--borda); border-radius: 10px; padding: 22px; margin-bottom: 20px; }
+  h2 { color: var(--verde); font-size: 1.15rem; margin-top: 0; border-bottom: 2px solid var(--verde-claro); padding-bottom: 8px; }
+  h3 { color: var(--terra); font-size: 1rem; margin-bottom: 6px; }
+  fieldset { border: 1px solid var(--borda); border-radius: 8px; margin: 0 0 16px; padding: 14px 16px; }
+  legend { font-weight: 600; color: var(--verde); padding: 0 6px; }
+  label { display: block; font-size: .85rem; font-weight: 600; margin: 10px 0 4px; }
+  input[type=file] { font-size: .85rem; }
+  input[type=number], input[type=text], select, textarea {
+    width: 100%; padding: 8px 10px; border: 1px solid var(--borda); border-radius: 6px; font-size: .9rem; background: #fff;
+  }
+  textarea { resize: vertical; min-height: 64px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 18px; }
+  .check { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: .88rem; }
+  .check input { width: auto; }
+  .hint { font-size: .78rem; color: #78909c; font-weight: 400; margin-top: 2px; }
+  button.primario {
+    background: var(--verde); color: #fff; border: 0; border-radius: 8px; padding: 13px 26px;
+    font-size: 1rem; font-weight: 600; cursor: pointer; margin-top: 8px;
+  }
+  button.primario:hover { background: #2e7d32; }
+  button.primario:disabled { background: #90a4ae; cursor: wait; }
+  .status-ia { font-size: .8rem; padding: 6px 10px; border-radius: 6px; display: inline-block; margin-bottom: 10px; }
+  .status-ia.on { background: var(--verde-claro); color: var(--ok); }
+  .status-ia.off { background: #fff3e0; color: #e65100; }
+  #progresso { display: none; text-align: center; padding: 30px; }
+  .spinner { width: 42px; height: 42px; border: 4px solid var(--verde-claro); border-top-color: var(--verde); border-radius: 50%; margin: 0 auto 14px; animation: g 1s linear infinite; }
+  @keyframes g { to { transform: rotate(360deg); } }
+  #resultado { display: none; }
+  table { width: 100%; border-collapse: collapse; font-size: .87rem; margin: 8px 0 14px; }
+  th, td { border: 1px solid var(--borda); padding: 7px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--verde-claro); color: var(--verde); }
+  .badge { display: inline-block; padding: 2px 10px; border-radius: 12px; font-size: .75rem; font-weight: 700; }
+  .badge.ok { background: var(--verde-claro); color: var(--ok); }
+  .badge.nao { background: #ffebee; color: var(--alerta); }
+  .badge.pende { background: #eceff1; color: #546e7a; }
+  ul { margin: 6px 0; padding-left: 22px; } li { margin: 3px 0; font-size: .89rem; }
+  .aviso { background: #fff8e1; border-left: 4px solid #f9a825; padding: 12px 14px; font-size: .82rem; border-radius: 0 6px 6px 0; margin-top: 18px; }
+  .memorial { background: #fafafa; border: 1px solid var(--borda); border-radius: 8px; padding: 18px 22px; font-size: .9rem; line-height: 1.55; }
+  .memorial h2, .memorial h3 { border: 0; margin: 14px 0 4px; }
+  .acoes { display: flex; gap: 12px; margin: 14px 0; }
+  .acoes button { padding: 9px 18px; border-radius: 6px; border: 1px solid var(--verde); background: #fff; color: var(--verde); font-weight: 600; cursor: pointer; }
+  .erro { background: #ffebee; color: var(--alerta); padding: 12px 16px; border-radius: 8px; margin-bottom: 16px; display: none; }
+  @media print {
+    header, #form-card, .acoes, .erro, #progresso { display: none !important; }
+    body { background: #fff; } .card { border: 0; box-shadow: none; }
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>🏔️ Contenção de Encostas NBR</h1>
+  <p>Envie a <strong>topografia do terreno</strong> e o <strong>projeto que deseja executar</strong> (PDF, JPEG ou PNG).
+     O sistema analisa os documentos com IA, aplica as normas brasileiras (NBR 11682, 6122, 5629, 16920, 6118 e outras)
+     e retorna um <strong>anteprojeto de contenção de encostas</strong> completo.</p>
+</header>
+
+<main>
+  <div class="card" id="form-card">
+    <span id="badge-ia" class="status-ia off">Verificando disponibilidade da IA…</span>
+    <form id="form">
+      <fieldset>
+        <legend>1 · Documentos (PDF, JPEG ou PNG — máx. 25 MB cada)</legend>
+        <div class="grid">
+          <div>
+            <label>Topografia do terreno
+              <div class="hint">Planta topográfica, levantamento planialtimétrico ou foto da encosta</div>
+            </label>
+            <input type="file" name="topografia" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png">
+          </div>
+          <div>
+            <label>Projeto final desejado
+              <div class="hint">Planta de implantação, projeto arquitetônico ou croqui do que será construído</div>
+            </label>
+            <input type="file" name="projeto" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png">
+          </div>
+        </div>
+        <label>Descrição adicional (opcional)</label>
+        <textarea name="descricao" placeholder="Ex.: encosta nos fundos do lote, casa vizinha a 3 m da crista, surgência de água no pé do talude na época de chuvas…"></textarea>
+      </fieldset>
+
+      <fieldset>
+        <legend>2 · Parâmetros do terreno <span class="hint" style="display:inline">— opcionais: o que você preencher tem prioridade sobre a leitura da IA</span></legend>
+        <div class="grid">
+          <div><label>Altura do desnível (m)</label><input type="number" step="0.1" min="0.5" max="40" name="alturaTalude_m" placeholder="IA estima"></div>
+          <div><label>Inclinação atual (°)</label><input type="number" step="1" min="0" max="60" name="inclinacaoTalude_graus" placeholder="IA estima"></div>
+          <div><label>Extensão (m)</label><input type="number" step="1" min="1" name="extensao_m" placeholder="IA estima"></div>
+          <div><label>Situação</label>
+            <select name="situacao">
+              <option value="">(deixar a IA decidir)</option>
+              <option value="corte">Talude de corte</option>
+              <option value="aterro">Talude de aterro</option>
+              <option value="natural">Encosta natural</option>
+            </select>
+          </div>
+          <div><label>Tipo de solo</label><select name="tipoSolo"><option value="">(deixar a IA estimar)</option></select></div>
+          <div><label>Uso previsto no topo</label><select name="usoPrevisto"><option value="">(deixar a IA decidir)</option></select></div>
+          <div><label>Sobrecarga adicional (kPa)</label><input type="number" step="1" min="0" name="sobrecargaAdicional_kPa" placeholder="0"></div>
+          <div><label>Profundidade do NA (m)</label><input type="number" step="0.5" min="0" name="profundidadeNA_m" placeholder="se houver água"></div>
+        </div>
+        <div class="grid">
+          <label class="check"><input type="checkbox" name="aguaPresente" value="sim"> Há água no maciço (nascente, umidade, NA)</label>
+          <label class="check"><input type="checkbox" name="espacoDisponivel" value="sim"> Há espaço livre para retaludar/aterrar</label>
+          <label class="check"><input type="checkbox" name="acessoRestrito" value="sim"> Acesso restrito para equipamentos</label>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>3 · Níveis de segurança (NBR 11682)</legend>
+        <div class="grid">
+          <div><label>Risco a vidas humanas</label>
+            <select name="riscoVidas">
+              <option value="">(deixar a IA avaliar)</option>
+              <option value="alto">Alto — há ocupação/moradias junto ao talude</option>
+              <option value="medio">Médio</option>
+              <option value="baixo">Baixo — área sem permanência de pessoas</option>
+            </select>
+          </div>
+          <div><label>Risco a danos materiais/ambientais</label>
+            <select name="riscoMateriais">
+              <option value="">(deixar a IA avaliar)</option>
+              <option value="alto">Alto</option>
+              <option value="medio">Médio</option>
+              <option value="baixo">Baixo</option>
+            </select>
+          </div>
+        </div>
+      </fieldset>
+
+      <button type="submit" class="primario" id="btn">Gerar anteprojeto de contenção</button>
+    </form>
+  </div>
+
+  <div class="erro" id="erro"></div>
+
+  <div class="card" id="progresso">
+    <div class="spinner"></div>
+    <strong>Analisando documentos e gerando o anteprojeto…</strong>
+    <p class="hint">A leitura de plantas pela IA pode levar de 30 segundos a alguns minutos.</p>
+  </div>
+
+  <div id="resultado"></div>
+</main>
+
+<script>
+const $ = s => document.querySelector(s);
+
+async function carregarOpcoes() {
+  try {
+    const r = await fetch('/api/opcoes'); const o = await r.json();
+    const selSolo = document.querySelector('select[name=tipoSolo]');
+    o.solos.forEach(s => { const op = document.createElement('option'); op.value = s.chave; op.textContent = s.nome; selSolo.appendChild(op); });
+    const rotulos = { 'nenhum':'Nenhum','residencial-unifamiliar':'Residencial unifamiliar','residencial-multifamiliar':'Residencial multifamiliar','comercial':'Comercial','industrial':'Industrial','via-leve':'Via de tráfego leve','via-pesada':'Via de tráfego pesado','estacionamento':'Estacionamento','area-verde':'Área verde' };
+    const selUso = document.querySelector('select[name=usoPrevisto]');
+    o.usos.forEach(u => { const op = document.createElement('option'); op.value = u; op.textContent = rotulos[u] || u; selUso.appendChild(op); });
+    const b = $('#badge-ia');
+    if (o.iaDisponivel) { b.className = 'status-ia on'; b.textContent = `✓ Análise por IA ativa (${o.modelo})`; }
+    else { b.className = 'status-ia off'; b.textContent = '⚠ IA indisponível — modo determinístico: preencha os parâmetros manualmente (defina ANTHROPIC_API_KEY para ativar a leitura de plantas)'; }
+  } catch (e) { console.error(e); }
+}
+carregarOpcoes();
+
+function esc(t) { const d = document.createElement('div'); d.textContent = t == null ? '' : String(t); return d.innerHTML; }
+function tabela(obj) {
+  return '<table>' + Object.entries(obj).map(([k, v]) =>
+    `<tr><th style="width:42%">${esc(k)}</th><td>${esc(typeof v === 'object' ? JSON.stringify(v) : v)}</td></tr>`).join('') + '</table>';
+}
+function lista(arr) { return '<ul>' + (arr || []).map(i => `<li>${esc(i)}</li>`).join('') + '</ul>'; }
+function mdParaHtml(md) {
+  return esc(md)
+    .replace(/^### (.*)$/gm, '<h3>$1</h3>').replace(/^## (.*)$/gm, '<h2>$1</h2>').replace(/^# (.*)$/gm, '<h2>$1</h2>')
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/^&gt; (.*)$/gm, '<em>$1</em>')
+    .replace(/^[-*] (.*)$/gm, '<li>$1</li>').replace(/(<li>.*<\/li>\n?)+/g, m => '<ul>' + m + '</ul>')
+    .replace(/\n{2,}/g, '</p><p>').replace(/^(?!<)/, '<p>').concat('</p>');
+}
+
+function render(d) {
+  const p = d.projeto, s = p.solucaoRecomendada;
+  const verifs = p.verificacoesEstabilidade.map(v => {
+    const badge = v.atende === true ? '<span class="badge ok">ATENDE</span>'
+                : v.atende === false ? '<span class="badge nao">NÃO ATENDE — redimensionar</span>'
+                : '<span class="badge pende">VERIFICAR NO EXECUTIVO</span>';
+    return `<tr><td>${esc(v.verificacao)}</td><td>${esc(v.norma)}</td><td>${v.fsCalculado ?? '—'}</td><td>${v.fsMinimo}</td><td>${badge}${v.nota ? `<div class="hint">${esc(v.nota)}</div>` : ''}</td></tr>`;
+  }).join('');
+
+  $('#resultado').innerHTML = `
+    <div class="card">
+      <h2>📋 ${esc(p.tituloRelatorio)}</h2>
+      <p class="hint">Gerado em ${new Date(p.dataGeracao).toLocaleString('pt-BR')}
+        · Arquivos: ${esc(d.arquivosAnalisados.topografia || '—')} / ${esc(d.arquivosAnalisados.projeto || '—')}
+        · IA: extração ${esc(d.statusIA.extracao)}, memorial ${esc(d.statusIA.memorial)}</p>
+      <div class="acoes"><button onclick="window.print()">🖨️ Imprimir / salvar PDF</button>
+        <button onclick="baixarJSON()">⬇️ Baixar dados (JSON)</button></div>
+
+      ${d.leituraIA ? `<h3>Leitura dos documentos pela IA (confiança: ${esc(d.leituraIA.confiancaLeitura)})</h3>
+        <p style="font-size:.88rem"><strong>Topografia:</strong> ${esc(d.leituraIA.observacoesTopografia)}<br>
+        <strong>Projeto desejado:</strong> ${esc(d.leituraIA.observacoesProjeto)}</p>
+        ${(d.leituraIA.alertas || []).length ? '<h3>⚠ Alertas da IA</h3>' + lista(d.leituraIA.alertas) : ''}` : ''}
+
+      <h3>Parâmetros adotados</h3>${tabela(p.parametrosAdotados)}
+      <h3>Classificação de segurança — NBR 11682</h3>${tabela(p.classificacaoNBR11682)}
+      <h3>Empuxos (Rankine)</h3>${tabela(p.empuxos)}
+    </div>
+
+    ${s ? `<div class="card">
+      <h2>✅ Solução recomendada: ${esc(s.nome)}</h2>
+      <h3>Justificativa</h3>${lista(s.justificativa)}
+      <h3>Pré-dimensionamento — ${esc(s.dimensionamentoPreliminar.tipo)}</h3>
+      ${tabela(s.dimensionamentoPreliminar.geometria)}
+      <h3>Materiais e especificações</h3>${lista(s.dimensionamentoPreliminar.materiais)}
+      ${s.dimensionamentoPreliminar.ensaios ? `<p style="font-size:.85rem"><strong>Ensaios obrigatórios:</strong> ${esc(s.dimensionamentoPreliminar.ensaios)}</p>` : ''}
+      ${s.dimensionamentoPreliminar.drenagemReforcada ? `<p style="font-size:.85rem;color:#e65100"><strong>${esc(s.dimensionamentoPreliminar.drenagemReforcada)}</strong></p>` : ''}
+      <h3>Normas específicas da solução</h3>${lista(s.normasEspecificas)}
+    </div>` : '<div class="card"><h2>Nenhuma solução padrão aplicável</h2>' + lista(p.notas) + '</div>'}
+
+    <div class="card">
+      <h2>🔍 Verificações de estabilidade</h2>
+      <table><tr><th>Verificação</th><th>Norma</th><th>FS calculado</th><th>FS mínimo</th><th>Situação</th></tr>${verifs}</table>
+      ${p.solucoesAlternativas.length ? `<h3>Soluções alternativas</h3>` + p.solucoesAlternativas.map(a =>
+        `<p style="font-size:.88rem"><strong>${esc(a.nome)}</strong> (custo relativo ${esc(a.custoRelativo)})<br>${esc((a.pontosFavoraveis || []).join('; '))}</p>`).join('') : ''}
+    </div>
+
+    <div class="card">
+      <h2>💧 Drenagem (obrigatória — NBR 11682)</h2>${lista(p.drenagem)}
+      <h2>🧪 Investigações geotécnicas para o projeto executivo</h2>${lista(p.investigacoesGeotecnicas)}
+      <h2>🏗️ Etapas executivas</h2>${lista(p.etapasExecutivas)}
+      <h2>📚 Normas aplicáveis</h2>
+      <table><tr><th>Norma</th><th>Escopo</th></tr>${p.normasAplicaveis.map(n => `<tr><td>${esc(n.norma)}</td><td>${esc(n.escopo)}</td></tr>`).join('')}</table>
+    </div>
+
+    <div class="card">
+      <h2>📝 Memorial descritivo</h2>
+      <div class="memorial">${mdParaHtml(d.memorial)}</div>
+      <div class="aviso"><strong>Aviso legal:</strong> ${esc(p.avisoLegal)}</div>
+    </div>`;
+  $('#resultado').style.display = 'block';
+  window.__dados = d;
+  $('#resultado').scrollIntoView({ behavior: 'smooth' });
+}
+
+function baixarJSON() {
+  const blob = new Blob([JSON.stringify(window.__dados, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = 'anteprojeto-contencao.json'; a.click();
+}
+
+$('#form').addEventListener('submit', async (ev) => {
+  ev.preventDefault();
+  $('#erro').style.display = 'none'; $('#resultado').style.display = 'none';
+  $('#progresso').style.display = 'block'; $('#btn').disabled = true;
+  try {
+    const fd = new FormData(ev.target);
+    const r = await fetch('/api/analisar', { method: 'POST', body: fd });
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.erro || 'Erro na análise');
+    render(d);
+  } catch (e) {
+    $('#erro').textContent = '❌ ' + e.message; $('#erro').style.display = 'block';
+  } finally {
+    $('#progresso').style.display = 'none'; $('#btn').disabled = false;
+  }
+});
+</script>
+</body>
+</html>

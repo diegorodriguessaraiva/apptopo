@@ -1,0 +1,95 @@
+# 🏔️ Contenção de Encostas NBR
+
+Aplicativo web que gera **anteprojetos de contenção de encostas** com base nas
+**Normas Brasileiras (ABNT NBR)**, na **topografia do terreno** e no **projeto
+que se deseja executar** no local.
+
+O usuário envia dois documentos — **PDF, JPEG ou PNG**:
+
+1. **Topografia do terreno** — planta topográfica, levantamento planialtimétrico ou foto da encosta;
+2. **Projeto final desejado** — planta de implantação, projeto arquitetônico ou croqui.
+
+O sistema então:
+
+1. **Analisa os documentos com IA (Claude)** — lê curvas de nível, cotas, escalas e
+   legendas para estimar altura do desnível, inclinação, extensão, indícios de solo
+   e de água, posição do projeto em relação ao talude e os níveis de risco da NBR 11682;
+2. **Aplica um motor de engenharia determinístico** baseado nas NBRs — cálculo de
+   empuxos (Rankine), fatores de segurança exigidos, seleção e ranqueamento de
+   soluções, pré-dimensionamento, verificações de deslizamento/tombamento;
+3. **Retorna o anteprojeto de contenção** — solução recomendada e alternativas,
+   geometria preliminar, materiais, plano de drenagem, investigações geotécnicas,
+   etapas executivas, verificações de estabilidade, normas aplicáveis e um
+   **memorial descritivo** redigido pela IA. O relatório pode ser impresso/salvo
+   em PDF ou baixado em JSON.
+
+## Arquitetura
+
+```
+public/index.html   Interface web (formulário de upload + relatório imprimível)
+server.js           API Express — POST /api/analisar (multipart) e GET /api/opcoes
+lib/ai.js           Análise de visão com Claude (extração estruturada + memorial)
+lib/nbr.js          Motor de engenharia NBR (determinístico)
+```
+
+A decisão de engenharia é **sempre do motor determinístico** (`lib/nbr.js`); a IA
+atua na **leitura dos documentos** (visão computacional com saída estruturada em
+JSON Schema) e na **redação do memorial**. Parâmetros preenchidos manualmente no
+formulário têm prioridade sobre os extraídos pela IA.
+
+## Soluções de contenção do catálogo
+
+| Solução | Norma específica | Faixa típica |
+|---|---|---|
+| Retaludamento + proteção superficial | NBR 11682 | até 15 m (requer espaço) |
+| Muro de gravidade em gabiões | NBR 11682 / 6122 | até 6 m |
+| Muro de gravidade em concreto ciclópico | NBR 11682 / 6122 | até 4 m |
+| Muro de flexão em concreto armado | NBR 6118 / 6122 | 2–8 m |
+| Solo grampeado | **NBR 16920-2:2021** | 3–20 m (cortes) |
+| Cortina atirantada | **NBR 5629:2018** | 4–30 m |
+| Solo reforçado (geossintéticos/terra armada) | **NBR 16920-1:2021** | 2–20 m (aterros) |
+| Crib wall vegetado | NBR 11682 / 6122 | 1–6 m |
+
+Fatores de segurança globais conforme a **tabela da NBR 11682:2009** (FS 1,2 a 1,5
+em função dos níveis de segurança contra perda de vidas e danos materiais/ambientais).
+
+## Como executar
+
+Requisitos: Node.js ≥ 18.
+
+```bash
+npm install
+cp .env.example .env   # e preencha ANTHROPIC_API_KEY
+npm start              # http://localhost:3000
+```
+
+Sem `ANTHROPIC_API_KEY` o aplicativo roda em **modo determinístico**: a leitura de
+plantas por IA fica inativa e os parâmetros devem ser informados no formulário —
+o motor NBR e o relatório continuam funcionando normalmente.
+
+## API
+
+`POST /api/analisar` — `multipart/form-data`:
+
+| Campo | Tipo | Descrição |
+|---|---|---|
+| `topografia` | arquivo | PDF/JPEG/PNG da topografia (máx. 25 MB) |
+| `projeto` | arquivo | PDF/JPEG/PNG do projeto desejado (máx. 25 MB) |
+| `alturaTalude_m`, `inclinacaoTalude_graus`, `extensao_m` | número | opcionais — prioridade sobre a IA |
+| `situacao` | `corte` \| `aterro` \| `natural` | opcional |
+| `tipoSolo` | chave do catálogo de solos | opcional |
+| `usoPrevisto`, `sobrecargaAdicional_kPa`, `profundidadeNA_m` | — | opcionais |
+| `aguaPresente`, `espacoDisponivel`, `acessoRestrito` | `sim`/`true` | opcionais |
+| `riscoVidas`, `riscoMateriais` | `alto` \| `medio` \| `baixo` | níveis NBR 11682 |
+| `descricao` | texto | contexto adicional para a IA |
+
+Resposta: JSON com `leituraIA`, `projeto` (anteprojeto completo do motor NBR),
+`memorial` (Markdown) e `statusIA`.
+
+## ⚠️ Aviso legal
+
+O resultado é um **estudo preliminar (anteprojeto)** gerado automaticamente.
+**Não substitui projeto executivo** elaborado por engenheiro civil/geotécnico
+habilitado, com investigação geotécnica (NBR 6484), análise de estabilidade
+global (NBR 11682) e emissão de ART/TRT (Lei 5.194/66). Os parâmetros de solo
+adotados são valores típicos de referência e devem ser confirmados por ensaios.
