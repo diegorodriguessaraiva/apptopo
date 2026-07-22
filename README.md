@@ -1,5 +1,9 @@
 # 🏔️ Contenção de Encostas NBR
 
+> ### ▶️ [ABRIR O APLICATIVO](https://diegorodriguessaraiva.github.io/apptopo/)
+> Se o link acima ainda mostrar esta página, aguarde ~1 minuto (o GitHub Pages
+> está republicando) e recarregue com **Ctrl+Shift+R**.
+
 Aplicativo web que gera **anteprojetos de contenção de encostas** com base nas
 **Normas Brasileiras (ABNT NBR)**, na **topografia do terreno** e no **projeto
 que se deseja executar** no local.
@@ -61,15 +65,15 @@ em função dos níveis de segurança contra perda de vidas e danos materiais/am
 
 ### Opção A — Versão web estática (sem instalar nada)
 
-A pasta [`docs/`](docs/) contém o aplicativo completo em um único arquivo
-(`docs/index.html`), que roda 100% no navegador:
+O aplicativo completo está em um único arquivo HTML que roda 100% no navegador,
+gerado em **dois lugares**: `index.html` (raiz — atende o GitHub Pages
+configurado na raiz do repositório) e `docs/index.html` (atende Pages
+configurado na pasta `/docs`).
 
-1. **GitHub Pages:** no repositório, acesse **Settings → Pages → Build and
-   deployment**, escolha *Deploy from a branch*, selecione a branch e a pasta
-   **`/docs`** e salve. Em ~1 minuto o app fica disponível em
-   `https://<seu-usuario>.github.io/apptopo/`.
+1. **GitHub Pages (já configurado):** abra
+   **<https://diegorodriguessaraiva.github.io/apptopo/>**.
 2. **Ou abra localmente:** baixe o repositório e dê dois cliques em
-   `docs/index.html`.
+   `index.html`.
 
 Nessa versão, o motor NBR roda no próprio navegador (modo determinístico sempre
 funciona). Para a **análise por IA dos documentos**, informe sua chave da API

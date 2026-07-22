@@ -50,6 +50,14 @@ fs.mkdirSync(path.join(raiz, 'docs'), { recursive: true });
 fs.writeFileSync(path.join(raiz, 'docs', 'index.html'), pagina);
 console.log('✓ docs/index.html gerado (%d KB)', Math.round(pagina.length / 1024));
 
+// index.html na RAIZ: faz o GitHub Pages configurado na raiz do repositório
+// servir o aplicativo em vez de renderizar o README.
+fs.writeFileSync(path.join(raiz, 'index.html'), pagina);
+console.log('✓ index.html (raiz) gerado — GitHub Pages na raiz abre o app');
+
+// .nojekyll: entrega os arquivos como estão, sem processamento Jekyll
+fs.writeFileSync(path.join(raiz, '.nojekyll'), '');
+
 // --- fragmento para Artifact (opcional) ------------------------------------
 const idx = process.argv.indexOf('--fragment');
 if (idx !== -1 && process.argv[idx + 1]) {
