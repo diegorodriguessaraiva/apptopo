@@ -201,6 +201,215 @@
 </main>
 
 <script>
+// ===== lib/geometria.js =====
+;(function(){
+/**
+ * Geometria numérica das soluções de contenção — fonte única de dimensões,
+ * usada pelos desenhos (SVG), pelo dimensionamento estrutural e pelos
+ * quantitativos, garantindo coerência entre todos os produtos do projeto.
+ *
+ * As fórmulas espelham o pré-dimensionamento de lib/nbr.js. Todas as dimensões
+ * em metros. `H` é a altura do desnível a conter.
+ */
+
+'use strict';
+
+function r2(x) { return Math.round(x * 100) / 100; }
+
+/**
+ * @param {string} chave  Solução (muro-flexao, muro-gravidade-gabiao, ...)
+ * @param {number} H      Altura da contenção (m)
+ * @param {string} soloChave  Classe de solo (para inclinações de retaludamento)
+ * @returns {object} dimensões numéricas específicas da solução
+ */
+function dimensoes(chave, H, soloChave) {
+  switch (chave) {
+    case 'muro-gravidade-gabiao': {
+      const base = Math.max(0.5 * H, 1.0);
+      return {
+        H: r2(H),
+        base: r2(base),
+        camadas: Math.ceil(H / 1.0),
+        alturaCamada: 1.0,
+        recuo: 0.5,
+        embutimento: r2(Math.max(0.3, H * 0.1)),
+        inclinacaoFaceGraus: 6
+      };
+    }
+    case 'muro-gravidade-concreto': {
+      return {
+        H: r2(H),
+        base: r2(Math.max(0.45 * H, 0.8)),
+        topo: r2(Math.max(0.3, 0.14 * H)),
+        embutimento: r2(Math.max(0.4, H * 0.12))
+      };
+    }
+    case 'muro-flexao': {
+      const base = Math.max(0.55 * H, 1.2);
+      return {
+        H: r2(H),
+        base: r2(base),
+        ponta: r2(base / 3),
+        talao: r2(2 * base / 3),
+        espHasteTopo: 0.20,
+        espHasteBase: r2(Math.max(0.25, H / 10)),
+        espSapata: r2(Math.max(0.30, H / 10)),
+        embutimento: r2(Math.max(0.6, H * 0.12)),
+        dente: H > 4 ? 0.5 : 0.3,
+        contrafortes: H > 6
+      };
+    }
+    case 'solo-grampeado': {
+      return {
+        H: r2(H),
+        Lgrampo: r2(Math.max(0.7 * H, 3)),
+        linhas: Math.ceil(H / 1.5),
+        malhaH: 1.5,
+        malhaV: 1.5,
+        perfuracaoMM: 100,
+        inclinacaoGrausGrampo: 12,
+        espFace: 0.10
+      };
+    }
+    case 'cortina-atirantada': {
+      const linhas = Math.max(1, Math.round(H / 2.5));
+      return {
+        H: r2(H),
+        espParede: r2(Math.max(0.25, H / 25)),
+        linhas,
+        espV: 2.5,
+        espH: 2.5,
+        comprimentoLivre: 3,
+        bulbo: 8,
+        inclinacaoGrausTirante: 20
+      };
+    }
+    case 'solo-reforcado': {
+      return {
+        H: r2(H),
+        Lreforco: r2(Math.max(0.7 * H, 2.5)),
+        espV: 0.5,
+        embutimento: r2(Math.max(0.45, H * 0.1)),
+        camadas: Math.ceil(H / 0.5)
+      };
+    }
+    case 'retaludamento': {
+      const argiloso = (soloChave || '').startsWith('argila');
+      return {
+        H: r2(H),
+        inclV: 1,
+        inclH: argiloso ? 2 : 1.5,
+        alturaBanco: 5,
+        larguraBerma: 2.0,
+        numeroBancos: Math.max(1, Math.ceil(H / 5))
+      };
+    }
+    case 'crib-wall-vegetado': {
+      return {
+        H: r2(H),
+        largura: r2(Math.max(1.0, 0.5 * H)),
+        inclinacaoFace: 0.35,
+        embutimento: r2(Math.max(0.3, H * 0.1))
+      };
+    }
+    default:
+      return { H: r2(H) };
+  }
+}
+
+const __api = { dimensoes, r2 };
+if (typeof module !== 'undefined' && module.exports) module.exports = __api;
+if (typeof window !== 'undefined') window.GEO = __api;
+
+})();
+// ===== lib/referencias.js =====
+;(function(){
+/**
+ * Referências bibliográficas (padrão ABNT NBR 6023), fontes de cada parâmetro
+ * geotécnico adotado e a descrição da metodologia de cálculo de estabilidade
+ * de taludes empregada no projeto.
+ */
+
+'use strict';
+
+// Referências no padrão ABNT NBR 6023:2018 (ordenação alfabética por autor).
+const REFERENCIAS = [
+  'ASSOCIAÇÃO BRASILEIRA DE NORMAS TÉCNICAS. NBR 5629: Tirantes ancorados no terreno — Projeto e execução. Rio de Janeiro: ABNT, 2018.',
+  'ASSOCIAÇÃO BRASILEIRA DE NORMAS TÉCNICAS. NBR 6118: Projeto de estruturas de concreto — Procedimento. Rio de Janeiro: ABNT, 2023.',
+  'ASSOCIAÇÃO BRASILEIRA DE NORMAS TÉCNICAS. NBR 6122: Projeto e execução de fundações. Rio de Janeiro: ABNT, 2022.',
+  'ASSOCIAÇÃO BRASILEIRA DE NORMAS TÉCNICAS. NBR 6484: Solo — Sondagem de simples reconhecimento com SPT — Método de ensaio. Rio de Janeiro: ABNT, 2020.',
+  'ASSOCIAÇÃO BRASILEIRA DE NORMAS TÉCNICAS. NBR 8036: Programação de sondagens de simples reconhecimento dos solos para fundações de edifícios. Rio de Janeiro: ABNT, 1983.',
+  'ASSOCIAÇÃO BRASILEIRA DE NORMAS TÉCNICAS. NBR 8044: Projeto geotécnico — Procedimento. Rio de Janeiro: ABNT, 2018.',
+  'ASSOCIAÇÃO BRASILEIRA DE NORMAS TÉCNICAS. NBR 9061: Segurança de escavação a céu aberto. Rio de Janeiro: ABNT, 1985.',
+  'ASSOCIAÇÃO BRASILEIRA DE NORMAS TÉCNICAS. NBR 10844: Instalações prediais de águas pluviais — Procedimento. Rio de Janeiro: ABNT, 1989.',
+  'ASSOCIAÇÃO BRASILEIRA DE NORMAS TÉCNICAS. NBR 11682: Estabilidade de encostas. Rio de Janeiro: ABNT, 2009.',
+  'ASSOCIAÇÃO BRASILEIRA DE NORMAS TÉCNICAS. NBR 16920-1: Muros e taludes em solos reforçados — Parte 1: Solos reforçados em aterros. Rio de Janeiro: ABNT, 2021.',
+  'ASSOCIAÇÃO BRASILEIRA DE NORMAS TÉCNICAS. NBR 16920-2: Muros e taludes em solos reforçados — Parte 2: Solo grampeado. Rio de Janeiro: ABNT, 2021.',
+  'ASSOCIAÇÃO BRASILEIRA DE NORMAS TÉCNICAS. NBR 6023: Informação e documentação — Referências — Elaboração. Rio de Janeiro: ABNT, 2018.',
+  'BOWLES, J. E. Foundation Analysis and Design. 5th ed. New York: McGraw-Hill, 1996.',
+  'CAPUTO, H. P. Mecânica dos solos e suas aplicações. 6. ed. Rio de Janeiro: LTC, 2015. v. 1 e 2.',
+  'DAS, B. M. Fundamentos de engenharia geotécnica. Tradução da 8. ed. norte-americana. São Paulo: Cengage Learning, 2014.',
+  'FUNDAÇÃO INSTITUTO DE GEOTÉCNICA DO MUNICÍPIO DO RIO DE JANEIRO (GEO-RIO). Manual técnico de encostas. 2. ed. Rio de Janeiro: GEO-RIO, 2014. v. 1–4.',
+  'GERSCOVICH, D. M. S. Estabilidade de taludes. 2. ed. São Paulo: Oficina de Textos, 2016.',
+  'GUIDICINI, G.; NIEBLE, C. M. Estabilidade de taludes naturais e de escavação. 2. ed. São Paulo: Blucher, 1984.',
+  'ORTIGÃO, J. A. R.; SAYÃO, A. S. F. J. (Ed.). Handbook of slope stabilisation. Berlin: Springer, 2004.',
+  'TERZAGHI, K.; PECK, R. B.; MESRI, G. Soil mechanics in engineering practice. 3rd ed. New York: John Wiley & Sons, 1996.',
+  'U.S. DEPARTMENT OF TRANSPORTATION. FEDERAL HIGHWAY ADMINISTRATION (FHWA). Geotechnical Engineering Circular No. 7: Soil Nail Walls — Reference Manual (FHWA-NHI-14-007). Washington, D.C.: FHWA, 2015.',
+  'BRASIL. Tribunal de Contas da União. Acórdão nº 2.622/2013 — Plenário: taxas referenciais de BDI para obras públicas. Relator: Min. Marcos Bemquerer. Brasília: TCU, 2013.',
+  'RIO DE JANEIRO (Estado). Empresa de Obras Públicas do Estado do Rio de Janeiro (EMOP). Sistema de Custos de Obras (SCO-RJ): tabela de preços unitários de referência. Rio de Janeiro: EMOP, [tabela vigente].'
+];
+
+// Fonte bibliográfica de cada parâmetro/critério adotado no projeto.
+const FONTES_PARAMETROS = [
+  { parametro: 'Peso específico (γ) por classe de solo', valorTipico: '16–21 kN/m³', fonte: 'Valores típicos de referência: CAPUTO (2015); TERZAGHI, PECK & MESRI (1996); correlações com N-SPT (NBR 6484:2020).' },
+  { parametro: 'Ângulo de atrito interno (φ) por classe de solo', valorTipico: '20–38°', fonte: 'Faixas usuais e correlações com SPT: BOWLES (1996); DAS (2014); GERSCOVICH (2016).' },
+  { parametro: 'Coesão (c) por classe de solo', valorTipico: '0–40 kPa', fonte: 'Valores de referência para anteprojeto: CAPUTO (2015); TERZAGHI, PECK & MESRI (1996). Confirmar por ensaio de cisalhamento (NBR 6484 / laboratório).' },
+  { parametro: 'Coeficiente de empuxo ativo (Ka)', valorTipico: 'tan²(45°−φ/2)', fonte: 'Teoria de RANKINE — GERSCOVICH (2016); BOWLES (1996); DAS (2014).' },
+  { parametro: 'Coeficiente de empuxo passivo (Kp)', valorTipico: 'tan²(45°+φ/2)', fonte: 'Teoria de RANKINE — GERSCOVICH (2016); DAS (2014).' },
+  { parametro: 'Ângulo de atrito solo-estrutura (δ)', valorTipico: 'δ ≈ (2/3)·φ', fonte: 'Prática usual de projeto de muros: BOWLES (1996); recomendação NBR 6122:2022.' },
+  { parametro: 'Fator de segurança global mínimo (FS)', valorTipico: '1,2–1,5', fonte: 'ABNT NBR 11682:2009 — tabela de níveis de segurança contra perda de vidas e danos materiais/ambientais.' },
+  { parametro: 'FS ao deslizamento / tombamento de muros', valorTipico: 'FSdesl ≥ 1,5; FStomb ≥ 2,0', fonte: 'ABNT NBR 11682:2009; ABNT NBR 6122:2022; BOWLES (1996).' },
+  { parametro: 'Peso específico submerso', valorTipico: 'γsub = γsat − γw (γw=9,81 kN/m³)', fonte: 'Princípio das tensões efetivas — TERZAGHI, PECK & MESRI (1996); DAS (2014).' },
+  { parametro: 'Sobrecargas de utilização no topo', valorTipico: '5–30 kPa', fonte: 'Valores usuais por uso; conferir cargas reais do projeto (NBR 6120 quando aplicável).' }
+];
+
+const METODOLOGIA = {
+  titulo: 'Metodologia de cálculo de estabilidade e dimensionamento',
+  itens: [
+    {
+      etapa: '1. Caracterização geotécnica',
+      texto: 'Os parâmetros de resistência (γ, φ, c) são adotados como valores típicos de referência por classe de solo, calibrados por correlações com o índice de resistência à penetração N-SPT (ABNT NBR 6484:2020). No projeto executivo devem ser confirmados por sondagens e ensaios de cisalhamento (CAPUTO, 2015; TERZAGHI, PECK & MESRI, 1996).'
+    },
+    {
+      etapa: '2. Empuxos de terra (Teoria de Rankine)',
+      texto: 'O empuxo ativo é obtido pela teoria de Rankine, Ka = tan²(45°−φ/2), integrando as tensões horizontais efetivas ao longo da altura H, com acréscimo da parcela de sobrecarga (q·Ka·H) e, quando há nível d\'água, da parcela hidrostática (½·γw·hw²) sobre as tensões efetivas. A redução por coesão (2c√Ka) é considerada de forma conservadora. Referências: GERSCOVICH (2016); BOWLES (1996); DAS (2014).'
+    },
+    {
+      etapa: '3. Estabilidade externa dos muros',
+      texto: 'Verificam-se deslizamento na base (atrito δ ≈ 2/3·φ), tombamento em relação ao pé e capacidade de carga da fundação, conforme ABNT NBR 6122:2022 e BOWLES (1996). Fatores de segurança mínimos: deslizamento ≥ 1,5 e tombamento ≥ 2,0.'
+    },
+    {
+      etapa: '4. Estabilidade global (equilíbrio limite)',
+      texto: 'A estabilidade global da encosta com a contenção deve ser verificada por métodos de equilíbrio limite — Bishop Simplificado, Spencer ou Morgenstern-Price — pesquisando superfícies de ruptura circulares e não circulares, atendendo ao FS mínimo da ABNT NBR 11682:2009 (função dos níveis de segurança). Referências: GERSCOVICH (2016); GUIDICINI & NIEBLE (1984); GEO-RIO (2014).'
+    },
+    {
+      etapa: '5. Dimensionamento estrutural',
+      texto: 'Os elementos de concreto (muros de flexão, cortinas, faces) são dimensionados à flexão e ao cisalhamento pela ABNT NBR 6118:2023, no estado-limite último, com as solicitações majoradas (γf) provenientes dos empuxos. Grampos e tirantes têm sua capacidade comprovada por ensaios de arrancamento/recebimento (ABNT NBR 16920-2:2021 e ABNT NBR 5629:2018).'
+    },
+    {
+      etapa: '6. Drenagem',
+      texto: 'O controle das águas superficiais e internas é condição de projeto (ABNT NBR 11682:2009). Prevê-se drenagem superficial (canaletas de crista, berma e pé, escadas d\'água), drenagem de tardoz e barbacãs, e drenos sub-horizontais profundos (DHP) quando há nível d\'água.'
+    }
+  ]
+};
+
+const __api = { REFERENCIAS, FONTES_PARAMETROS, METODOLOGIA };
+if (typeof module !== 'undefined' && module.exports) module.exports = __api;
+if (typeof window !== 'undefined') window.REF = __api;
+
+})();
+// ===== lib/nbr.js =====
+;(function(){
 /**
  * Motor de engenharia geotécnica baseado nas Normas Brasileiras (NBR).
  *
@@ -933,8 +1142,27 @@ function gerarProjetoContencao(p) {
       referencia: 'NBR 11682:2009 — Tabela de fatores de segurança mínimos'
     },
     empuxos,
+    // Bloco numérico para os módulos de projeto executivo (desenhos, estrutural,
+    // quantitativos, orçamento). Não é exibido diretamente ao usuário.
+    dadosCalculo: {
+      chave: principal ? principal.chave : null,
+      H, beta,
+      soloChave,
+      gamma: solo.gamma, phi: solo.phi, coesao: solo.coesao,
+      q,
+      usoPrevisto: p.usoPrevisto || 'nenhum',
+      extensao_m: ctx.extensao_m,
+      situacao: ctx.situacao,
+      aguaPresente: ctx.aguaPresente,
+      zw: ctx.zw,
+      Ka: empuxos.Ka,
+      empuxoTotal_kN_m: empuxos.empuxoTotal_kN_m,
+      pontoAplicacao_m: empuxos.pontoAplicacao_m,
+      fsGlobalReq
+    },
     solucaoRecomendada: principal ? {
       nome: principal.nome,
+      chave: principal.chave,
       justificativa: principal.motivos,
       normasEspecificas: principal.normas,
       dimensionamentoPreliminar: dimensionamento
@@ -974,6 +1202,824 @@ const __api = {
 if (typeof module !== 'undefined' && module.exports) module.exports = __api;
 if (typeof window !== 'undefined') window.NBR = __api;
 
+})();
+// ===== lib/executivo.js =====
+;(function(){
+/**
+ * Projeto executivo (a partir do anteprojeto de lib/nbr.js):
+ *   - dimensionamento estrutural (concreto/aço — NBR 6118) da solução;
+ *   - memória de cálculo passo a passo;
+ *   - quantitativos (planilha de materiais com quantidades);
+ *   - orçamento com preços de referência padrão EMOP-RJ (SCO) e BDI (TCU 2622/2013);
+ *   - metodologia e referências (via lib/referencias.js).
+ *
+ * Consome projeto.dadosCalculo (numérico) e a geometria de lib/geometria.js.
+ *
+ * ATENÇÃO: valores de preço são INDICATIVOS e devem ser substituídos pela tabela
+ * EMOP-RJ (SCO) vigente na data-base do orçamento. O dimensionamento é
+ * preliminar e deve ser verificado por engenheiro habilitado no projeto executivo.
+ */
+
+'use strict';
+
+const GEO = (typeof require !== 'undefined') ? require('./geometria') : window.GEO;
+const REF = (typeof require !== 'undefined') ? require('./referencias') : window.REF;
+
+function r2(x) { return Math.round(x * 100) / 100; }
+function r0(x) { return Math.round(x); }
+function brl(x) { return 'R$ ' + (Math.round(x * 100) / 100).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+
+// ---------------------------------------------------------------------------
+// Preços unitários de referência (padrão EMOP-RJ / SCO) — INDICATIVOS.
+// Ordem de grandeza; substituir pela tabela EMOP vigente (data-base do orçamento).
+// ---------------------------------------------------------------------------
+const PRECOS = {
+  escavacao:        { descricao: 'Escavação mecanizada em solo de 1ª/2ª categoria, inclusive transporte até 1 km', unidade: 'm³', preco: 28.00 },
+  reaterro:         { descricao: 'Reaterro compactado com controle (camadas de 20 cm, ≥ 95% PN)', unidade: 'm³', preco: 42.00 },
+  lastro:           { descricao: 'Concreto magro (lastro) fck 15 MPa, e = 5 cm', unidade: 'm³', preco: 520.00 },
+  concreto30:       { descricao: 'Concreto estrutural usinado bombeável fck ≥ 30 MPa, lançado e adensado', unidade: 'm³', preco: 640.00 },
+  forma:            { descricao: 'Fôrma de compensado resinado 12 mm, inclusive escoramento e desforma', unidade: 'm²', preco: 98.00 },
+  aco:              { descricao: 'Aço CA-50 cortado, dobrado e montado', unidade: 'kg', preco: 14.50 },
+  concretoCiclopico:{ descricao: 'Concreto ciclópico fck ≥ 15 MPa com 30% de pedra-de-mão', unidade: 'm³', preco: 540.00 },
+  gabiao:           { descricao: 'Gabião caixa (malha dupla torção revestida) preenchido com pedra-de-mão', unidade: 'm³', preco: 430.00 },
+  geotextil:        { descricao: 'Geotêxtil não tecido ≥ 200 g/m² (filtro/separação)', unidade: 'm²', preco: 11.50 },
+  geocomposto:      { descricao: 'Geocomposto drenante (núcleo + geotêxtil) no tardoz', unidade: 'm²', preco: 46.00 },
+  geogrelha:        { descricao: 'Geogrelha de reforço (resistência de projeto), inclusive instalação', unidade: 'm²', preco: 29.00 },
+  concretoProjetado:{ descricao: 'Concreto projetado (shotcrete) fck ≥ 25 MPa, e = 10 cm', unidade: 'm²', preco: 145.00 },
+  telaQ138:         { descricao: 'Tela soldada nervurada Q-138 para face de concreto projetado', unidade: 'm²', preco: 23.00 },
+  perfuracaoGrampo: { descricao: 'Perfuração Ø100 mm + grampo CA-50 Ø20/25 mm fornecido, instalado e injetado', unidade: 'm', preco: 98.00 },
+  tirante:          { descricao: 'Tirante permanente (monobarra/cordoalhas) fornecido, instalado, injetado e protendido', unidade: 'm', preco: 330.00 },
+  soloSelecionado:  { descricao: 'Aterro com solo selecionado importado, espalhado e compactado', unidade: 'm³', preco: 78.00 },
+  pecaCrib:         { descricao: 'Peça pré-moldada de concreto para muro intertravado (crib wall)', unidade: 'm³', preco: 720.00 },
+  impermeabilizacao:{ descricao: 'Impermeabilização de tardoz (pintura asfáltica/manta) — NBR 12190', unidade: 'm²', preco: 46.00 },
+  barbaca:          { descricao: 'Barbacã Ø75–100 mm com bolsão drenante de brita e geotêxtil', unidade: 'un', preco: 36.00 },
+  canaleta:         { descricao: 'Canaleta de concreto (crista/berma/pé) revestida, seção ~0,3×0,3 m', unidade: 'm', preco: 128.00 },
+  escadaDagua:      { descricao: 'Escada/descida d\'água em concreto (dissipador de energia)', unidade: 'm', preco: 195.00 },
+  dhp:              { descricao: 'Dreno sub-horizontal profundo (DHP) Ø50 mm em PVC ranhurado, L ≥ 6 m', unidade: 'm', preco: 165.00 },
+  hidrossemeadura:  { descricao: 'Proteção superficial por hidrossemeadura (com biomanta em trechos críticos)', unidade: 'm²', preco: 19.00 }
+};
+
+// ---------------------------------------------------------------------------
+// Quantitativos por solução (a partir da geometria × extensão)
+// ---------------------------------------------------------------------------
+function quantitativos(chave, dims, dc) {
+  const ext = dc.extensao_m;
+  const H = dc.H;
+  const itens = [];
+  const add = (chavePreco, quantidade, obs) => {
+    const p = PRECOS[chavePreco];
+    if (!p || quantidade <= 0) return;
+    itens.push({ chavePreco, descricao: p.descricao, unidade: p.unidade, quantidade: r2(quantidade), obs: obs || null });
+  };
+
+  if (chave === 'muro-flexao') {
+    const espHasteMedia = (dims.espHasteTopo + dims.espHasteBase) / 2;
+    const Vconc = (espHasteMedia * H + dims.base * dims.espSapata) * ext;
+    add('escavacao', dims.base * dims.embutimento * ext * 1.3);
+    add('lastro', dims.base * 0.05 * ext);
+    add('concreto30', Vconc);
+    add('aco', 90 * Vconc, '≈ 90 kg/m³ de concreto (taxa de armadura usual)');
+    add('forma', (2 * H + 2 * dims.espSapata) * ext);
+    add('impermeabilizacao', H * ext);
+    add('geocomposto', H * ext);
+    add('reaterro', dims.talao * H * ext * 0.8);
+    add('barbaca', Math.ceil(ext / 1.5) * Math.ceil(H / 1.0));
+  } else if (chave === 'muro-gravidade-gabiao') {
+    add('escavacao', dims.base * dims.embutimento * ext * 1.2);
+    add('gabiao', dims.base * H * ext * 0.85);
+    add('geotextil', (H + dims.base) * ext);
+    add('reaterro', dims.base * H * ext * 0.25);
+  } else if (chave === 'muro-gravidade-concreto') {
+    add('escavacao', dims.base * dims.embutimento * ext * 1.2);
+    add('lastro', dims.base * 0.05 * ext);
+    add('concretoCiclopico', (dims.base + dims.topo) / 2 * H * ext);
+    add('geotextil', H * ext);
+    add('barbaca', Math.ceil(ext / 1.5) * Math.ceil(H / 1.0));
+    add('reaterro', dims.base * H * ext * 0.2);
+  } else if (chave === 'solo-grampeado') {
+    const nGramposLinha = Math.ceil(ext / dims.malhaH);
+    add('perfuracaoGrampo', dims.linhas * nGramposLinha * dims.Lgrampo);
+    add('concretoProjetado', H * ext, 'face em concreto projetado e = 10 cm');
+    add('telaQ138', H * ext);
+    const nDHP = Math.ceil((H * ext) / 25);
+    add('dhp', nDHP * 6);
+  } else if (chave === 'cortina-atirantada') {
+    const Vconc = dims.espParede * H * ext;
+    const nTirantes = dims.linhas * Math.ceil(ext / dims.espH);
+    add('escavacao', dims.espParede * H * ext * 2);
+    add('concreto30', Vconc);
+    add('aco', 110 * Vconc, '≈ 110 kg/m³ (parede de cortina)');
+    add('forma', H * ext);
+    add('tirante', nTirantes * (dims.comprimentoLivre + dims.bulbo), `${nTirantes} tirantes`);
+  } else if (chave === 'solo-reforcado') {
+    add('geogrelha', dims.camadas * dims.Lreforco * ext);
+    add('soloSelecionado', dims.Lreforco * H * ext);
+    add('concreto30', 0.15 * H * ext, 'face pré-moldada/segmental (equivalente)');
+    add('geotextil', H * ext);
+  } else if (chave === 'retaludamento') {
+    const escav = 0.5 * dims.inclH * H * H * ext;
+    const compTalude = H * Math.sqrt(1 + dims.inclH * dims.inclH);
+    add('escavacao', escav);
+    add('hidrossemeadura', compTalude * ext);
+    add('canaleta', dims.numeroBancos * ext, 'canaletas de berma');
+  } else if (chave === 'crib-wall-vegetado') {
+    add('escavacao', dims.largura * dims.embutimento * ext * 1.2);
+    add('pecaCrib', dims.largura * H * ext * 0.35);
+    add('soloSelecionado', dims.largura * H * ext * 0.55);
+    add('geotextil', H * ext);
+  }
+
+  // Drenagem superficial comum a todas as soluções (NBR 11682)
+  add('canaleta', 2 * ext, 'canaleta de crista + canaleta de pé');
+  add('escadaDagua', Math.max(1, Math.ceil(ext / 25)) * H);
+  if (dc.aguaPresente && chave !== 'solo-grampeado') {
+    const nDHP = Math.ceil((H * ext) / 30);
+    add('dhp', nDHP * 6);
+  }
+
+  return itens;
+}
+
+// ---------------------------------------------------------------------------
+// Dimensionamento estrutural (NBR 6118) + memória
+// ---------------------------------------------------------------------------
+const BARRAS = [
+  { d: 10.0, a: 0.80 }, { d: 12.5, a: 1.23 }, { d: 16.0, a: 2.01 },
+  { d: 20.0, a: 3.14 }, { d: 25.0, a: 4.91 }
+];
+function escolherBarra(AsReq_cm2_m) {
+  // Escolhe a menor bitola cujo espaçamento construtível (≥ 10 cm) já forneça
+  // a armadura necessária; limita o espaçamento máximo a 20 cm. O espaçamento
+  // é arredondado PARA BAIXO para garantir As,fornecida ≥ As,necessária.
+  for (const b of BARRAS) {
+    const s = Math.floor(b.a / AsReq_cm2_m * 100);
+    if (s >= 10) return { d: b.d, s: Math.min(s, 20), areaBarra: b.a, AsFornecida: r2(b.a / (Math.min(s, 20) / 100)) };
+  }
+  // As muito elevada: usa a maior bitola no menor espaçamento prático (dupla
+  // camada pode ser necessária — sinalizado por AsFornecida < AsReq).
+  const b = BARRAS[BARRAS.length - 1];
+  const s = Math.max(10, Math.floor(b.a / AsReq_cm2_m * 100));
+  return { d: b.d, s, areaBarra: b.a, AsFornecida: r2(b.a / (s / 100)), dupla: (b.a / (s / 100)) < AsReq_cm2_m };
+}
+
+function estrutural(chave, dims, dc) {
+  const fck = 30, fyk = 500;                 // MPa
+  const gamaf = 1.4, gamas = 1.15;
+  const fyd = fyk / gamas * 1000;            // kPa (434.783 MPa → 434783 kPa)
+  const Ea = dc.empuxoTotal_kN_m;            // kN/m
+  const z = dc.pontoAplicacao_m;             // m
+  const H = dc.H;                            // m
+  const memoria = [];
+
+  if (chave === 'muro-flexao' || chave === 'cortina-atirantada') {
+    const h = chave === 'muro-flexao' ? dims.espHasteBase : dims.espParede;
+    const cob = 0.045;                        // cobrimento (m)
+    const d = Math.max(h - cob, 0.05);        // altura útil (m)
+    const zbraco = 0.9 * d;                   // braço de alavanca aprox.
+    const Mk = Ea * z;                         // momento característico na base (kN·m/m)
+    const Md = gamaf * Mk;                     // momento de cálculo
+    let As = Md / (fyd * zbraco) * 1e4;        // cm²/m
+    const AsMin = 0.0015 * 100 * (h * 100);    // ρmin 0,15% (cm²/m)
+    const AsFinal = Math.max(As, AsMin);
+    const barra = escolherBarra(AsFinal);
+    const Vd = gamaf * Ea;                      // cortante de cálculo (kN/m)
+    const tauwd = Vd / (1.0 * d);              // kPa (bw = 1 m)
+    const tauLim = 700;                         // kPa (~0,7 MPa, ref. sem estribos fck30)
+    memoria.push(
+      { descricao: 'Momento fletor característico na base', formula: 'Mk = Ea · z', resultado: `${r2(Mk)} kN·m/m` },
+      { descricao: 'Momento de cálculo', formula: 'Md = γf · Mk (γf = 1,4)', resultado: `${r2(Md)} kN·m/m` },
+      { descricao: 'Altura útil', formula: 'd = h − c', resultado: `${r2(d)} m (h=${h} m; c=4,5 cm)` },
+      { descricao: 'Armadura de flexão necessária', formula: 'As = Md / (fyd · 0,9d)', resultado: `${r2(AsFinal)} cm²/m` },
+      { descricao: 'Armadura mínima', formula: 'As,mín = 0,15% · b · h', resultado: `${r2(AsMin)} cm²/m` },
+      { descricao: 'Detalhamento adotado', formula: 'bitola × espaçamento', resultado: `Ø${barra.d} mm c/ ${barra.s} cm (As,ef = ${barra.AsFornecida} cm²/m${barra.dupla ? ' — prever dupla camada' : ''})` },
+      { descricao: 'Cortante de cálculo', formula: 'Vd = γf · Ea', resultado: `${r2(Vd)} kN/m` },
+      { descricao: 'Tensão de cisalhamento', formula: 'τwd = Vd / (bw · d)', resultado: `${r2(tauwd / 1000)} MPa (limite ref. ${tauLim / 1000} MPa)` }
+    );
+    return {
+      aplicavel: true,
+      resumo: `Elemento em concreto armado fck ${fck} MPa, aço CA-${fyk/10}. Armadura principal (tardoz): Ø${barra.d} mm c/ ${barra.s} cm (As = ${r2(AsFinal)} cm²/m). Cobrimento 4,5 cm (CAA II–III, face em contato com solo).`,
+      armadura: [
+        `Armadura vertical principal (tração no tardoz): Ø${barra.d} mm c/ ${barra.s} cm — As = ${r2(AsFinal)} cm²/m`,
+        `Armadura de distribuição/horizontal: Ø10 mm c/ 20 cm (≥ 0,10% conforme NBR 6118)`,
+        `Armadura de pele e faces: conforme NBR 6118:2023, itens de armadura mínima e fissuração`,
+        chave === 'muro-flexao'
+          ? `Sapata: armadura inferior no talão e superior na ponta, Ø${barra.d} mm c/ ${barra.s} cm (verificar reação do solo)`
+          : `Cortina executada em nichos; ancoragem dos tirantes com placa/bloco de reação dimensionado à punção`
+      ],
+      verificacoes: [
+        { verificacao: 'Cisalhamento na base da haste/parede', ok: (Vd / (1.0 * d)) <= tauLim, detalhe: `τwd = ${r2((Vd/(1.0*d))/1000)} MPa` }
+      ],
+      memoria
+    };
+  }
+
+  if (chave === 'solo-grampeado') {
+    const Ttrab = Ea * dims.malhaH * dims.malhaV / H;   // força de tração por grampo (kN) aprox.
+    const Td = gamaf * Ttrab;
+    const AsBarra = 3.14;                                 // cm² (Ø20)
+    const Nrd = AsBarra / 1e4 * fyd;                      // kN (resistência de cálculo da barra)
+    memoria.push(
+      { descricao: 'Força de tração por grampo (estimativa)', formula: 'T ≈ Ea · sh · sv / H', resultado: `${r2(Ttrab)} kN` },
+      { descricao: 'Tração de cálculo', formula: 'Td = γf · T', resultado: `${r2(Td)} kN` },
+      { descricao: 'Resistência da barra CA-50 Ø20', formula: 'Nrd = As · fyd', resultado: `${r2(Nrd)} kN` }
+    );
+    return {
+      aplicavel: true,
+      resumo: `Grampos em barra CA-50 Ø20–25 mm (Nrd ≈ ${r2(Nrd)} kN > Td ≈ ${r2(Td)} kN). Face em concreto projetado 10 cm com tela Q-138. A capacidade de arrancamento (interface calda-solo) é comprovada por ensaio — NBR 16920-2.`,
+      armadura: [
+        'Grampos: barra CA-50 Ø20 mm (Ø25 mm nas linhas mais solicitadas), calda de cimento a/c ≤ 0,5',
+        'Face: 1 tela Q-138 (2 telas se h > 10 m) em concreto projetado fck ≥ 25 MPa',
+        'Placas e porcas de reação nos grampos da 1ª linha'
+      ],
+      verificacoes: [
+        { verificacao: 'Resistência da barra vs. tração de cálculo', ok: Nrd >= Td, detalhe: `Nrd ${r2(Nrd)} kN ≥ Td ${r2(Td)} kN` },
+        { verificacao: 'Arrancamento (interface calda–solo)', ok: null, detalhe: 'comprovar por ensaio de arrancamento (NBR 16920-2)' }
+      ],
+      memoria
+    };
+  }
+
+  // Soluções de gravidade / solo reforçado / retaludamento
+  return {
+    aplicavel: false,
+    resumo: chave === 'solo-reforcado'
+      ? 'Estrutura de solo reforçado: estabilidade garantida pelos reforços (geogrelhas) — dimensionamento por estabilidade interna/externa (NBR 16920-1), sem armadura estrutural de concreto. Face pré-moldada verificada localmente.'
+      : chave === 'retaludamento'
+        ? 'Retaludamento não possui elemento estrutural de concreto; a segurança advém da geometria (inclinação/bermas) e da proteção superficial. Verificar estabilidade global por equilíbrio limite (NBR 11682).'
+        : 'Estrutura de gravidade (gabião/concreto ciclópico): estabilidade por peso próprio. Não há armadura de flexão; verificar deslizamento, tombamento e capacidade de carga (ver verificações de estabilidade).',
+    armadura: [],
+    verificacoes: [],
+    memoria
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Memória de cálculo geral (empuxo + estabilidade + estrutural)
+// ---------------------------------------------------------------------------
+function memoriaCalculo(projeto, est) {
+  const dc = projeto.dadosCalculo;
+  const secoes = [];
+
+  secoes.push({
+    secao: '1. Dados de entrada',
+    linhas: [
+      { descricao: 'Altura a conter (H)', formula: '—', resultado: `${dc.H} m` },
+      { descricao: 'Solo adotado', formula: 'γ / φ / c', resultado: `${dc.gamma} kN/m³ / ${dc.phi}° / ${dc.coesao} kPa` },
+      { descricao: 'Sobrecarga no topo (q)', formula: '—', resultado: `${dc.q} kPa` },
+      { descricao: 'Extensão da contenção', formula: '—', resultado: `${dc.extensao_m} m` },
+      { descricao: 'Água no maciço', formula: '—', resultado: dc.aguaPresente ? `sim${dc.zw != null ? ` (NA a ${dc.zw} m)` : ''}` : 'não' }
+    ]
+  });
+
+  secoes.push({
+    secao: '2. Empuxo de terra (Teoria de Rankine)',
+    linhas: [
+      { descricao: 'Coeficiente de empuxo ativo', formula: 'Ka = tan²(45° − φ/2)', resultado: `${dc.Ka}` },
+      { descricao: 'Empuxo ativo total (por metro)', formula: 'Ea = ½·γ·H²·Ka + q·H·Ka (+ parcela hidrostática)', resultado: `${dc.empuxoTotal_kN_m} kN/m` },
+      { descricao: 'Ponto de aplicação (a partir da base)', formula: '≈ H/3 (ponderado)', resultado: `${dc.pontoAplicacao_m} m` }
+    ]
+  });
+
+  const vExt = projeto.verificacoesEstabilidade.filter(v => v.fsCalculado != null);
+  if (vExt.length) {
+    secoes.push({
+      secao: '3. Estabilidade externa',
+      linhas: vExt.map(v => ({ descricao: v.verificacao, formula: v.norma, resultado: `FS = ${v.fsCalculado} (mín. ${v.fsMinimo}) — ${v.atende ? 'OK' : 'reforçar'}` }))
+    });
+  }
+
+  if (est.aplicavel && est.memoria.length) {
+    secoes.push({ secao: '4. Dimensionamento estrutural (NBR 6118)', linhas: est.memoria });
+  }
+
+  secoes.push({
+    secao: (est.aplicavel ? '5' : '4') + '. Fator de segurança global (NBR 11682)',
+    linhas: [
+      { descricao: 'FS global mínimo exigido', formula: 'Tabela NBR 11682:2009', resultado: `${dc.fsGlobalReq}` },
+      { descricao: 'Estabilidade global', formula: 'Equilíbrio limite (Bishop/Spencer/Morgenstern-Price)', resultado: 'a verificar no executivo, englobando a contenção' }
+    ]
+  });
+
+  return secoes;
+}
+
+// ---------------------------------------------------------------------------
+// Orçamento (EMOP-RJ) + BDI (Acórdão TCU 2622/2013)
+// ---------------------------------------------------------------------------
+
+// Referenciais de BDI — Acórdão 2.622/2013-TCU-Plenário (1º quartil / médio / 3º quartil)
+const BDI_TCU = {
+  'edificacoes':  { rotulo: 'Construção de edifícios', q1: 20.34, medio: 22.12, q3: 25.00 },
+  'rodovias':     { rotulo: 'Construção de rodovias e ferrovias', q1: 19.60, medio: 20.97, q3: 24.23 },
+  'saneamento':   { rotulo: 'Redes de água/esgoto e correlatas', q1: 20.76, medio: 24.18, q3: 26.44 }
+};
+
+function bdiSugestao(dc) {
+  // Contenções urbanas junto a edificações → faixa de "edificações";
+  // contenções de via/estrada → faixa de "rodovias".
+  const viaria = ['via-leve', 'via-pesada'].includes(dc.usoPrevisto) || dc.situacao === 'aterro';
+  const grupo = viaria ? BDI_TCU.rodovias : BDI_TCU.edificacoes;
+  const bdi = grupo.medio;
+  // Composição de exemplo pela fórmula do Acórdão TCU 2622/2013:
+  // BDI = [ (1+AC+S+R+G)·(1+DF)·(1+L) / (1−I) ] − 1
+  // Fixam-se AC, S, R, G, DF e I (tributos) e DERIVA-SE o lucro (L) para que a
+  // composição resulte exatamente no BDI sugerido (médio da faixa TCU).
+  const comp = { AC: 4.0, S: 0.4, R: 0.5, G: 0.4, DF: 1.0, I: 8.65 };
+  const A = (comp.AC + comp.S + comp.R + comp.G) / 100, DF = comp.DF / 100, I = comp.I / 100;
+  const L = ((1 + bdi / 100) * (1 - I) / ((1 + A) * (1 + DF)) - 1);
+  comp.L = r2(L * 100);
+  const calc = (((1 + A) * (1 + DF) * (1 + L)) / (1 - I) - 1) * 100;
+  return {
+    tipoObra: grupo.rotulo,
+    faixaTCU: `${grupo.q1}% (1º quartil) · ${grupo.medio}% (médio) · ${grupo.q3}% (3º quartil)`,
+    bdiSugerido: r2(bdi),
+    formula: 'BDI = [ (1+AC+S+R+G)·(1+DF)·(1+L) / (1−I) ] − 1',
+    composicao: [
+      { item: 'Administração central (AC)', valor: comp.AC + '%' },
+      { item: 'Seguro (S)', valor: comp.S + '%' },
+      { item: 'Risco (R)', valor: comp.R + '%' },
+      { item: 'Garantia (G)', valor: comp.G + '%' },
+      { item: 'Despesas financeiras (DF)', valor: comp.DF + '%' },
+      { item: 'Lucro (L) — derivado para atingir o BDI', valor: comp.L + '%' },
+      { item: 'Tributos (I: PIS+COFINS+ISS+CPRB)', valor: comp.I + '%' }
+    ],
+    bdiCalculadoComposicao: r2(calc),
+    observacao: 'Faixas conforme Acórdão 2.622/2013-TCU-Plenário. O BDI final deve ser justificado por composição própria e compatível com o edital/EMOP. Adote BDI diferenciado (menor) para fornecimento de materiais/equipamentos relevantes.'
+  };
+}
+
+function orcamento(itensQuant, dc) {
+  const itens = itensQuant.map((q, i) => {
+    const p = PRECOS[q.chavePreco];
+    const total = q.quantidade * p.preco;
+    return {
+      item: i + 1,
+      descricao: p.descricao,
+      unidade: p.unidade,
+      quantidade: q.quantidade,
+      precoUnitario: p.preco,
+      total: r2(total),
+      obs: q.obs
+    };
+  });
+  const subtotal = r2(itens.reduce((s, it) => s + it.total, 0));
+  const bdi = bdiSugestao(dc);
+  const valorBDI = r2(subtotal * bdi.bdiSugerido / 100);
+  const valorTotal = r2(subtotal + valorBDI);
+  return {
+    itens,
+    subtotal,
+    bdi,
+    valorBDI,
+    valorTotal,
+    custoPorMetro: r2(valorTotal / Math.max(dc.extensao_m, 1)),
+    dataBase: 'preços indicativos — substituir pela tabela EMOP-RJ (SCO) vigente na data-base do orçamento',
+    formatarBRL: true
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Função principal
+// ---------------------------------------------------------------------------
+function gerarExecutivo(projeto) {
+  const dc = projeto.dadosCalculo;
+  if (!dc || !dc.chave) return null;
+  const dims = GEO.dimensoes(dc.chave, dc.H, dc.soloChave);
+  const est = estrutural(dc.chave, dims, dc);
+  const quant = quantitativos(dc.chave, dims, dc);
+  const orc = orcamento(quant, dc);
+  const memoria = memoriaCalculo(projeto, est);
+
+  return {
+    dimensoes: dims,
+    estrutural: est,
+    memoriaCalculo: memoria,
+    quantitativos: quant.map(q => ({ descricao: q.descricao, unidade: q.unidade, quantidade: q.quantidade, obs: q.obs })),
+    orcamento: orc,
+    metodologia: REF.METODOLOGIA,
+    fontesParametros: REF.FONTES_PARAMETROS,
+    referencias: REF.REFERENCIAS,
+    brl: brl // helper de formatação para o front-end
+  };
+}
+
+const __api = { gerarExecutivo, PRECOS, brl };
+if (typeof module !== 'undefined' && module.exports) module.exports = __api;
+if (typeof window !== 'undefined') window.EXEC = __api;
+
+})();
+// ===== lib/desenhos.js =====
+;(function(){
+/**
+ * Desenhos técnicos (SVG) do projeto de contenção, gerados a partir da
+ * geometria numérica (lib/geometria.js) e dos dados de cálculo:
+ *   - corte cotado da solução;
+ *   - planta de situação com a drenagem desenhada;
+ *   - detalhes construtivos;
+ *   - detalhe de armação (soluções em concreto armado);
+ *   - detalhes das estruturas de drenagem.
+ *
+ * As pranchas usam fundo branco e traços escuros (como papel), legíveis em
+ * tema claro/escuro e adequados à impressão. Notas de materiais e orientações
+ * ao construtor são inseridas na própria prancha.
+ */
+
+'use strict';
+
+// ------------------------ utilidades de desenho ----------------------------
+const TINTA = '#12232b', CONCRETO = '#c9d3d6', SOLO = '#e9e2d2', AGUA = '#2b7fb8', ACO = '#c0392b', VEG = '#4a7c3f';
+const FONTE = 'font-family="Segoe UI, Arial, sans-serif"';
+
+function n(v) { return Math.round(v * 100) / 100; }
+function line(x1, y1, x2, y2, cor, w, tracejado) {
+  return `<line x1="${n(x1)}" y1="${n(y1)}" x2="${n(x2)}" y2="${n(y2)}" stroke="${cor || TINTA}" stroke-width="${w || 1.2}"${tracejado ? ` stroke-dasharray="${tracejado}"` : ''}/>`;
+}
+function rect(x, y, w, h, fill, stroke, sw) {
+  return `<rect x="${n(x)}" y="${n(y)}" width="${n(w)}" height="${n(h)}" fill="${fill || 'none'}" stroke="${stroke || TINTA}" stroke-width="${sw || 1.2}"/>`;
+}
+function poly(pts, fill, stroke, sw) {
+  return `<polygon points="${pts.map(p => n(p[0]) + ',' + n(p[1])).join(' ')}" fill="${fill || 'none'}" stroke="${stroke || TINTA}" stroke-width="${sw || 1.2}"/>`;
+}
+function polyline(pts, cor, w, tracejado) {
+  return `<polyline points="${pts.map(p => n(p[0]) + ',' + n(p[1])).join(' ')}" fill="none" stroke="${cor || TINTA}" stroke-width="${w || 1.2}"${tracejado ? ` stroke-dasharray="${tracejado}"` : ''}/>`;
+}
+function txt(x, y, s, size, cor, anchor, italic) {
+  return `<text x="${n(x)}" y="${n(y)}" ${FONTE} font-size="${size || 12}" fill="${cor || TINTA}" text-anchor="${anchor || 'start'}"${italic ? ' font-style="italic"' : ''}>${esc(s)}</text>`;
+}
+function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
+
+// Cota horizontal (linha de dimensão com setas) e rótulo
+function cotaH(x1, x2, y, label) {
+  const t = 4;
+  return line(x1, y, x2, y, TINTA, 0.8) +
+    line(x1, y - t, x1, y + t, TINTA, 0.8) + line(x2, y - t, x2, y + t, TINTA, 0.8) +
+    txt((x1 + x2) / 2, y - 4, label, 11, TINTA, 'middle');
+}
+function cotaV(y1, y2, x, label) {
+  const t = 4;
+  return line(x, y1, x, y2, TINTA, 0.8) +
+    line(x - t, y1, x + t, y1, TINTA, 0.8) + line(x - t, y2, x + t, y2, TINTA, 0.8) +
+    `<text x="${n(x - 6)}" y="${n((y1 + y2) / 2)}" ${FONTE} font-size="11" fill="${TINTA}" text-anchor="middle" transform="rotate(-90 ${n(x - 6)} ${n((y1 + y2) / 2)})">${esc(label)}</text>`;
+}
+
+function defs() {
+  return `<defs>
+    <pattern id="hSolo" width="10" height="10" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <line x1="0" y1="0" x2="0" y2="10" stroke="#b9ad8e" stroke-width="0.7"/></pattern>
+    <pattern id="hConc" width="7" height="7" patternUnits="userSpaceOnUse">
+      <circle cx="1.5" cy="1.5" r="0.7" fill="#8a9aa0"/></pattern>
+    <marker id="seta" markerWidth="8" markerHeight="8" refX="6" refY="3" orient="auto">
+      <path d="M0,0 L6,3 L0,6" fill="none" stroke="${ACO}" stroke-width="1"/></marker>
+  </defs>`;
+}
+
+// Bloco/carimbo e moldura da prancha
+function wrap(w, h, inner, titulo, subtitulo) {
+  return `<svg viewBox="0 0 ${w} ${h}" xmlns="http://www.w3.org/2000/svg" width="100%" style="max-width:${w}px;height:auto;background:#fff;border:1px solid #cfd8d8;border-radius:6px">
+    ${defs()}
+    <rect x="6" y="6" width="${w - 12}" height="${h - 12}" fill="none" stroke="${TINTA}" stroke-width="1.4"/>
+    <text x="18" y="26" ${FONTE} font-size="14" font-weight="700" fill="${TINTA}">${esc(titulo)}</text>
+    ${subtitulo ? txt(18, 42, subtitulo, 11, '#5a6a70') : ''}
+    ${inner}
+    <text x="${w - 14}" y="${h - 14}" ${FONTE} font-size="9" fill="#8a9aa0" text-anchor="end">Contenção de Encostas NBR — desenho esquemático (sem escala)</text>
+  </svg>`;
+}
+
+// Bloco de notas dentro da prancha
+function notas(x, y, titulo, linhas, largura) {
+  let s = txt(x, y, titulo, 12, TINTA);
+  let yy = y + 16;
+  const maxc = Math.floor((largura || 220) / 6);
+  linhas.forEach((l, i) => {
+    const wrapped = quebrar('• ' + l, maxc);
+    wrapped.forEach(w => { s += txt(x, yy, w, 10.5, '#33434a'); yy += 13; });
+    yy += 2;
+  });
+  return s;
+}
+function quebrar(s, maxc) {
+  const palavras = s.split(' '); const linhas = []; let atual = '';
+  for (const p of palavras) {
+    if ((atual + ' ' + p).trim().length > maxc) { if (atual) linhas.push(atual); atual = p; }
+    else atual = (atual + ' ' + p).trim();
+  }
+  if (atual) linhas.push(atual);
+  return linhas;
+}
+
+// ------------------------ CORTE por solução --------------------------------
+function corte(chave, dims, dc) {
+  const W = 900, Hpx = 520;
+  const areaX = 60, areaW = 500, areaY = 70, areaH = 380;
+  const H = dc.H;
+  const notasX = 600;
+
+  // define largura "mundo" da seção conforme a solução
+  let larguraMundo = 3, alturaMundo = H * 1.35 + 1;
+  if (dims.base) larguraMundo = Math.max(dims.base * 1.8, 3);
+  if (chave === 'solo-grampeado' || chave === 'cortina-atirantada') larguraMundo = Math.max((dims.Lgrampo || dims.bulbo || 6) * 1.2, H);
+  if (chave === 'retaludamento') larguraMundo = (dims.inclH * H) + 4;
+  const escala = Math.min(areaW / larguraMundo, areaH / alturaMundo);
+  const x0 = areaX + 30, yBase = areaY + areaH - 30; // origem: pé da contenção
+  const MX = v => x0 + v * escala;
+  const MY = v => yBase - v * escala;
+
+  let g = '';
+  const linhaTerreno = () => line(areaX, yBase, areaX + areaW, yBase, TINTA, 1.5);
+  let notaMat = [], notaOri = [];
+
+  if (chave === 'muro-flexao') {
+    const B = dims.base, et = dims.espHasteTopo, eb = dims.espHasteBase, es = dims.espSapata, ponta = dims.ponta, emb = dims.embutimento;
+    // solo retido (tardoz) hachurado
+    g += poly([[MX(ponta + eb), MY(0)], [MX(B + 1.2), MY(0)], [MX(B + 1.2), MY(H)], [MX(ponta + eb), MY(H)]], 'url(#hSolo)', 'none');
+    // sapata
+    g += rect(MX(0), MY(0), B * escala, es * escala, 'url(#hConc)', TINTA, 1.4);
+    // haste (trapézio)
+    g += poly([[MX(ponta), MY(es)], [MX(ponta + eb), MY(es)], [MX(ponta + et), MY(H)], [MX(ponta), MY(H)]], 'url(#hConc)', TINTA, 1.4);
+    // dente de cisalhamento
+    g += rect(MX(ponta), MY(0) , (eb) * escala, dims.dente * escala, 'url(#hConc)', TINTA, 1.2);
+    // embutimento (linha do terreno na frente)
+    g += line(areaX, MY(0), MX(0), MY(0), TINTA, 1.5) + line(MX(B), MY(0), areaX + areaW, MY(-emb), TINTA, 1.5, '3,2');
+    g += line(MX(-0.2), MY(-emb), MX(B + 0.2), MY(-emb), TINTA, 1, '3,2');
+    // dreno de tardoz + barbacãs
+    g += line(MX(ponta + eb), MY(0.1), MX(ponta + et), MY(H - 0.1), '#3a8f5a', 2, '4,3');
+    for (let hb = 0.6; hb < H; hb += 1.0) g += `<circle cx="${n(MX(ponta + (et + eb) / 2))}" cy="${n(MY(hb))}" r="3" fill="none" stroke="${AGUA}" stroke-width="1.2"/>`;
+    // nível d'água
+    if (dc.aguaPresente && dc.zw != null) g += line(MX(ponta + eb), MY(H - dc.zw), MX(B + 1.2), MY(H - dc.zw), AGUA, 1.2, '6,3') + txt(MX(B + 1.2) + 2, MY(H - dc.zw), 'N.A.', 10, AGUA);
+    // cotas
+    g += cotaV(MY(H), MY(0), MX(-0.5), 'H = ' + H + ' m');
+    g += cotaH(MX(0), MX(B), MY(0) + 40, 'B = ' + B + ' m');
+    g += cotaH(MX(0), MX(ponta), MY(0) + 22, 'ponta ' + ponta + ' m');
+    g += cotaV(MY(es), MY(0), MX(B) + 18, 'sapata ' + es + ' m');
+    notaMat = ['Concreto fck ≥ 30 MPa (CAA II); cobrimento 4,5 cm face solo.', 'Aço CA-50. Ver prancha de armação.', 'Dreno de tardoz em geocomposto; barbacãs Ø75–100 mm a cada 1,5×1,0 m.', 'Impermeabilização do tardoz (NBR 12190).'];
+    notaOri = ['Executar sapata sobre lastro de concreto magro 5 cm.', 'Reaterro compactado em camadas de 20 cm (compactador leve junto ao muro).', 'Concretar haste após cura da sapata.'];
+  } else if (chave === 'muro-gravidade-gabiao') {
+    const B = dims.base, rec = dims.recuo, nc = dims.camadas, hc = dims.alturaCamada;
+    g += poly([[MX(B), MY(0)], [MX(B + 1.2), MY(0)], [MX(B + 1.2), MY(H)], [MX(B - rec * (nc - 1)), MY(H)]], 'url(#hSolo)', 'none');
+    for (let i = 0; i < nc; i++) {
+      const yb = i * hc, off = rec * i, larg = B - off;
+      g += rect(MX(off), MY(yb + hc), larg * escala, hc * escala, '#dfe6e6', TINTA, 1.2);
+      // malha
+      for (let k = 0.25; k < larg; k += 0.35) g += line(MX(off + k), MY(yb), MX(off + k), MY(yb + hc), '#9aa7ab', 0.5);
+    }
+    g += line(areaX, MY(0), areaX + areaW, MY(0), TINTA, 1.5);
+    g += cotaV(MY(H), MY(0), MX(-0.5), 'H = ' + H + ' m (' + nc + ' camadas)');
+    g += cotaH(MX(0), MX(B), MY(0) + 30, 'base B = ' + B + ' m');
+    notaMat = ['Gabião caixa malha dupla torção, arame revestido Zn/Al (PVC se agressivo).', 'Pedra-de-mão sã D50 15–25 cm.', 'Geotêxtil não tecido ≥ 200 g/m² no tardoz (filtro).'];
+    notaOri = ['Face com pedra arrumada; amarração entre caixas.', 'Recuo de ' + rec + ' m por camada.', 'Reaterro compactado simultâneo à subida.'];
+  } else if (chave === 'muro-gravidade-concreto') {
+    const B = dims.base, topo = dims.topo;
+    g += poly([[MX(B), MY(0)], [MX(B + 1.2), MY(0)], [MX(B + 1.2), MY(H)], [MX((B + topo) / 2), MY(H)]], 'url(#hSolo)', 'none');
+    g += poly([[MX(0), MY(0)], [MX(B), MY(0)], [MX((B + topo) / 2), MY(H)], [MX((B - topo) / 2), MY(H)]], 'url(#hConc)', TINTA, 1.4);
+    g += line(areaX, MY(0), areaX + areaW, MY(0), TINTA, 1.5);
+    for (let hb = 0.6; hb < H; hb += 1.0) g += `<circle cx="${n(MX((B) / 2 + 0.15))}" cy="${n(MY(hb))}" r="3" fill="none" stroke="${AGUA}" stroke-width="1.2"/>`;
+    g += cotaV(MY(H), MY(0), MX(-0.5), 'H = ' + H + ' m');
+    g += cotaH(MX(0), MX(B), MY(0) + 30, 'base ' + B + ' m');
+    g += cotaH(MX((B - topo) / 2), MX((B + topo) / 2), MY(H) - 10, 'topo ' + topo + ' m');
+    notaMat = ['Concreto ciclópico fck ≥ 15 MPa (30% pedra-de-mão).', 'Barbacãs Ø100 mm a cada 1,5×1,0 m com bolsão drenante.', 'Junta de dilatação a cada 10 m.'];
+    notaOri = ['Fundação sobre lastro magro; conferir capacidade de carga.', 'Reaterro drenante junto ao tardoz.'];
+  } else if (chave === 'solo-grampeado') {
+    const L = dims.Lgrampo, nl = dims.linhas, ang = dims.inclinacaoGrausGrampo * Math.PI / 180;
+    // talude escavado (face inclinada leve)
+    g += poly([[MX(0), MY(0)], [MX(0.6), MY(0)], [MX(0.6 + H * 0.1), MY(H)], [MX(0), MY(H)]], 'url(#hConc)', TINTA, 1.2);
+    g += poly([[MX(0.6), MY(0)], [MX(L + 1), MY(0)], [MX(L + 1), MY(H)], [MX(0.6 + H * 0.1), MY(H)]], 'url(#hSolo)', 'none');
+    // grampos
+    for (let i = 0; i < nl; i++) {
+      const hy = H - (i + 0.5) * (H / nl);
+      const xf = 0.3 + (H - hy) * 0.1;
+      g += line(MX(xf), MY(hy), MX(xf + L * Math.cos(ang)), MY(hy - L * Math.sin(ang)), ACO, 2);
+      g += `<circle cx="${n(MX(xf))}" cy="${n(MY(hy))}" r="3.5" fill="${ACO}"/>`;
+    }
+    g += line(areaX, MY(0), areaX + areaW, MY(0), TINTA, 1.5);
+    g += line(areaX, MY(H), MX(0), MY(H), TINTA, 1.5) + txt(areaX, MY(H) - 4, 'crista', 10, '#5a6a70');
+    g += cotaV(MY(H), MY(0), MX(-0.5), 'H = ' + H + ' m');
+    g += cotaH(MX(0.5), MX(0.5 + L * Math.cos(ang)), MY(H) - 14, 'L grampo = ' + L + ' m');
+    notaMat = ['Grampos CA-50 Ø20–25 mm, perfuração Ø100 mm, calda a/c ≤ 0,5.', 'Face: concreto projetado 10 cm + tela Q-138.', 'DHP Ø50 mm L ≥ 6 m; canaletas de crista e pé.'];
+    notaOri = ['Execução DESCENDENTE em nichos de 1,5–2,0 m (nunca a face inteira).', 'Ensaio de arrancamento antes da produção (NBR 16920-2).', 'Malha ' + dims.malhaH + '×' + dims.malhaV + ' m, grampos a 10–15°.'];
+  } else if (chave === 'cortina-atirantada') {
+    const L = dims.comprimentoLivre + dims.bulbo, nl = dims.linhas, ang = dims.inclinacaoGrausTirante * Math.PI / 180, ep = dims.espParede;
+    g += poly([[MX(ep), MY(0)], [MX(L + 1), MY(0)], [MX(L + 1), MY(H)], [MX(ep), MY(H)]], 'url(#hSolo)', 'none');
+    g += rect(MX(0), MY(H), ep * escala, H * escala, 'url(#hConc)', TINTA, 1.4);
+    for (let i = 0; i < nl; i++) {
+      const hy = H - (i + 0.5) * (H / nl);
+      g += line(MX(ep), MY(hy), MX(ep + dims.comprimentoLivre * Math.cos(ang)), MY(hy - dims.comprimentoLivre * Math.sin(ang)), ACO, 1.8);
+      g += line(MX(ep + dims.comprimentoLivre * Math.cos(ang)), MY(hy - dims.comprimentoLivre * Math.sin(ang)), MX(ep + L * Math.cos(ang)), MY(hy - L * Math.sin(ang)), ACO, 4);
+      g += `<rect x="${n(MX(0) - 4)}" y="${n(MY(hy) - 5)}" width="8" height="10" fill="${ACO}"/>`;
+    }
+    g += line(areaX, MY(0), areaX + areaW, MY(0), TINTA, 1.5);
+    g += cotaV(MY(H), MY(0), MX(-0.5), 'H = ' + H + ' m');
+    g += txt(MX(ep + dims.comprimentoLivre * Math.cos(ang)), MY(H * 0.5) - 4, 'livre', 9, ACO);
+    g += txt(MX(ep + (dims.comprimentoLivre + dims.bulbo / 2) * Math.cos(ang)), MY(H * 0.5) + 12, 'bulbo', 9, ACO);
+    notaMat = ['Parede de C.A. e = ' + ep + ' m, fck ≥ 30 MPa.', 'Tirantes protendidos (cordoalhas CP-190 RB) — ' + nl + ' linhas a ' + dims.espV + '×' + dims.espH + ' m.', 'Proteção anticorrosiva conforme vida útil (NBR 5629).'];
+    notaOri = ['Execução DESCENDENTE em nichos alternados.', 'Ensaio de recebimento em 100% dos tirantes (NBR 5629).', 'Só descer de linha após protensão da linha superior.'];
+  } else if (chave === 'solo-reforcado') {
+    const L = dims.Lreforco, nc = dims.camadas, ev = dims.espV;
+    g += poly([[MX(0), MY(0)], [MX(L), MY(0)], [MX(L), MY(H)], [MX(0), MY(H)]], 'url(#hSolo)', TINTA, 1);
+    for (let i = 0; i <= nc; i++) g += line(MX(0), MY(i * ev), MX(L), MY(i * ev), VEG, 1.4);
+    g += rect(MX(-0.2), MY(H), 0.2 * escala, H * escala, '#d7dede', TINTA, 1.2); // face
+    g += line(areaX, MY(0), areaX + areaW, MY(0), TINTA, 1.5);
+    g += cotaV(MY(H), MY(0), MX(-0.6), 'H = ' + H + ' m');
+    g += cotaH(MX(0), MX(L), MY(0) + 26, 'reforços L = ' + L + ' m');
+    notaMat = ['Geogrelhas de reforço (resistência de projeto com fatores de redução).', 'Aterro selecionado (preferência granular, IP < 20), ≥ 95% PN.', 'Dreno de base e de tardoz.'];
+    notaOri = ['Espaçamento vertical dos reforços ' + ev + ' m.', 'Camadas ≤ 30 cm; controle de compactação por camada (NBR 16920-1).'];
+  } else if (chave === 'retaludamento') {
+    const iH = dims.inclH, nb = dims.numeroBancos, hb = H / nb, berma = dims.larguraBerma;
+    let xx = 0, yy = 0; const pts = [[MX(0), MY(0)]];
+    for (let i = 0; i < nb; i++) { xx += iH * hb; yy += hb; pts.push([MX(xx), MY(yy)]); xx += berma; pts.push([MX(xx), MY(yy)]); }
+    pts.push([MX(xx), MY(0)]);
+    g += poly(pts.concat([[MX(0), MY(0)]]), 'url(#hSolo)', TINTA, 1.4);
+    g += polyline(pts, VEG, 2.5);
+    // canaletas nas bermas
+    let cx = 0, cy = 0;
+    for (let i = 0; i < nb; i++) { cx += iH * hb; cy += hb; g += `<circle cx="${n(MX(cx + 0.2))}" cy="${n(MY(cy))}" r="3" fill="none" stroke="${AGUA}" stroke-width="1.4"/>`; cx += berma; }
+    g += cotaV(MY(H), MY(0), MX(-0.5), 'H = ' + H + ' m');
+    g += txt(MX(iH * hb / 2), MY(hb / 2), '1V:' + iH + 'H', 11, TINTA, 'middle');
+    notaMat = ['Proteção superficial: hidrossemeadura / biomanta.', 'Canaletas de crista, berma e pé + escadas d\'água.'];
+    notaOri = ['Inclinação 1V:' + iH + 'H; bermas de ' + berma + ' m a cada ' + n(hb) + ' m.', 'Executar canaletas logo após cada banqueta.', 'Vegetar em até 15 dias após exposição.'];
+  } else if (chave === 'crib-wall-vegetado') {
+    const B = dims.largura;
+    g += poly([[MX(B), MY(0)], [MX(B + 1), MY(0)], [MX(B + 1), MY(H)], [MX(B * 0.6), MY(H)]], 'url(#hSolo)', 'none');
+    const nc = Math.max(2, Math.round(H));
+    for (let i = 0; i < nc; i++) { const yb = i * (H / nc), off = (i * (H / nc)) * dims.inclinacaoFace; g += rect(MX(off), MY(yb + H / nc), (B) * escala, (H / nc) * escala, '#dfe6e6', TINTA, 1); }
+    g += line(areaX, MY(0), areaX + areaW, MY(0), TINTA, 1.5);
+    g += cotaV(MY(H), MY(0), MX(-0.5), 'H = ' + H + ' m');
+    notaMat = ['Peças pré-moldadas de concreto fck ≥ 25 MPa, intertravadas.', 'Enchimento granular; solo vegetal na face.', 'Geotêxtil de transição no tardoz.'];
+    notaOri = ['Fundação nivelada em brita/concreto magro.', 'Face vegetada; irrigação inicial.'];
+  } else {
+    g += linhaTerreno() + txt(MX(0), MY(H) - 10, 'Solução: ' + (dc.chave || ''), 12);
+  }
+
+  const inner = g +
+    notas(notasX, 90, 'NOTAS — MATERIAIS', notaMat.length ? notaMat : ['—'], 280) +
+    notas(notasX, 90 + 18 + notaMatAltura(notaMat), 'ORIENTAÇÕES AO CONSTRUTOR', notaOri.length ? notaOri : ['—'], 280);
+  return wrap(W, Hpx, inner, 'CORTE TRANSVERSAL — ' + tituloSolucao(chave), 'Dimensões em metros — desenho esquemático (não substitui projeto executivo)');
+}
+function notaMatAltura(arr) { let h = 0; arr.forEach(l => { h += Math.ceil(('• ' + l).length / 46) * 13 + 2; }); return h + 6; }
+
+// ------------------------ PLANTA DE SITUAÇÃO + DRENAGEM ---------------------
+function plantaSituacao(chave, dims, dc) {
+  const W = 900, Hpx = 520;
+  const ext = dc.extensao_m;
+  const x0 = 70, x1 = 640, yMuro = 300;
+  const esc = (x1 - x0) / Math.max(ext, 1);
+  const espMuro = Math.max((dims.base || 1) * esc * 0.5, 8);
+  let g = '';
+  // projeto/edificação no topo (montante)
+  g += rect(x0 + 40, 90, x1 - x0 - 80, 60, '#eef3f0', '#8aa', 1);
+  g += txt((x0 + x1) / 2, 124, 'ÁREA DO PROJETO / EDIFICAÇÃO (montante)', 12, '#5a6a70', 'middle');
+  // canaleta de crista (a montante do muro)
+  g += line(x0, yMuro - 46, x1, yMuro - 46, AGUA, 2, '7,4') + txt(x1 + 6, yMuro - 46, 'canaleta de crista', 10, AGUA);
+  // muro (linha dupla) ao longo da extensão
+  g += rect(x0, yMuro, x1 - x0, espMuro, 'url(#hConc)', TINTA, 1.6);
+  g += txt((x0 + x1) / 2, yMuro - 6, 'EIXO DA CONTENÇÃO — ' + tituloSolucao(chave), 12, TINTA, 'middle');
+  // talude/terreno a jusante
+  g += txt((x0 + x1) / 2, yMuro + espMuro + 60, 'TALUDE / TERRENO A JUSANTE', 12, '#5a6a70', 'middle');
+  // canaleta de pé (a jusante)
+  g += line(x0, yMuro + espMuro + 30, x1, yMuro + espMuro + 30, AGUA, 2, '7,4') + txt(x1 + 6, yMuro + espMuro + 30, 'canaleta de pé', 10, AGUA);
+  // escadas d'água (descidas) ligando crista→pé
+  const nEsc = Math.max(2, Math.ceil(ext / 25));
+  for (let i = 1; i < nEsc; i++) {
+    const xe = x0 + (x1 - x0) * i / nEsc;
+    g += line(xe, yMuro - 46, xe, yMuro + espMuro + 30, AGUA, 1.6);
+    if (i === 1) g += txt(xe + 5, yMuro - 52, "escadas d'água", 9, AGUA);
+  }
+  // barbacãs / DHP ao longo da face
+  const nB = Math.max(3, Math.ceil(ext / 3));
+  for (let i = 0; i <= nB; i++) { const xb = x0 + (x1 - x0) * i / nB; g += `<circle cx="${n(xb)}" cy="${n(yMuro + espMuro)}" r="2.4" fill="${AGUA}"/>`; }
+  g += txt(x0, yMuro + espMuro + 14, 'barbacãs / drenos de face', 9, AGUA);
+  if (dc.aguaPresente) { for (let i = 1; i < nB; i += 2) { const xb = x0 + (x1 - x0) * i / nB; g += line(xb, yMuro + espMuro, xb, yMuro + espMuro + 18, AGUA, 1.4, '3,2'); } g += txt(x1 + 6, yMuro + espMuro + 46, '+ DHP (água)', 9, AGUA); }
+  // cota de extensão + norte
+  g += cotaH(x0, x1, yMuro + espMuro + 90, 'Extensão da contenção = ' + ext + ' m');
+  g += `<g transform="translate(${W - 60},110)"><line x1="0" y1="20" x2="0" y2="-14" stroke="${TINTA}" stroke-width="1.4"/><path d="M0,-18 l5,10 l-10,0 z" fill="${TINTA}"/><text x="0" y="34" ${FONTE} font-size="11" fill="${TINTA}" text-anchor="middle">N</text></g>`;
+  // legenda drenagem
+  g += notas(70, yMuro + espMuro + 110, 'DRENAGEM (NBR 11682) — em azul', [
+    'Canaleta de crista a ≥ 1,5 m da borda; canaleta de pé com lançamento seguro.',
+    'Escadas d\'água (dissipadores) a cada ~' + Math.round(ext / nEsc) + ' m.',
+    'Barbacãs Ø75–100 mm em malha 1,5×1,0 m; dreno de tardoz contínuo.' + (dc.aguaPresente ? ' DHP Ø50 mm L≥6 m.' : '')
+  ], 760);
+  return wrap(W, Hpx, g, 'PLANTA DE SITUAÇÃO COM DRENAGEM', 'Vista superior — sistema de drenagem superficial e profunda');
+}
+
+// ------------------------ ARMAÇÃO (concreto armado) ------------------------
+function armacao(chave, dims, dc, est) {
+  if (!(chave === 'muro-flexao' || chave === 'cortina-atirantada')) return null;
+  const W = 900, Hpx = 520, areaX = 70, areaY = 80, areaH = 360;
+  const H = dc.H, B = dims.base || (dims.espParede + 1);
+  const escala = Math.min(360 / Math.max(B, 2), areaH / (H * 1.2));
+  const x0 = areaX + 60, yBase = areaY + areaH - 20;
+  const MX = v => x0 + v * escala, MY = v => yBase - v * escala;
+  const det = (est && est.memoria || []).find(m => m.descricao.includes('Detalhamento'));
+  const detTxt = det ? det.resultado : 'Ø16 c/ 15 cm';
+  let g = '';
+  if (chave === 'muro-flexao') {
+    const et = dims.espHasteTopo, eb = dims.espHasteBase, es = dims.espSapata, ponta = dims.ponta, cob = 0.045;
+    g += poly([[MX(ponta), MY(es)], [MX(ponta + eb), MY(es)], [MX(ponta + et), MY(H)], [MX(ponta), MY(H)]], 'none', TINTA, 1.4);
+    g += rect(MX(0), MY(0), B * escala, es * escala, 'none', TINTA, 1.4);
+    // armadura principal (tardoz) vermelha
+    g += line(MX(ponta + eb - cob), MY(es), MX(ponta + et - cob), MY(H), ACO, 2.2);
+    // gancho no topo e ancoragem na sapata
+    g += line(MX(ponta + et - cob), MY(H), MX(ponta + et - cob - 0.15), MY(H), ACO, 2.2);
+    g += line(MX(ponta + eb - cob), MY(es), MX(ponta + eb - cob), MY(cob), ACO, 2.2) + line(MX(ponta + eb - cob), MY(cob), MX(B - cob), MY(cob), ACO, 2.2);
+    // armadura de distribuição (pontos)
+    for (let hy = 0.3; hy < H; hy += 0.6) g += `<circle cx="${n(MX(ponta + eb - cob) - 3)}" cy="${n(MY(hy))}" r="2" fill="${ACO}"/>`;
+    // armadura da sapata (inferior)
+    g += line(MX(cob), MY(cob), MX(B - cob), MY(cob), ACO, 2.2);
+    // chamadas
+    g += line(MX(ponta + et), MY(H * 0.7), MX(B + 0.8), MY(H * 0.7), ACO, 0.8) + txt(MX(B + 0.8) + 3, MY(H * 0.7), 'Armadura principal: ' + detTxt, 11, ACO);
+    g += line(MX(B / 2), MY(0), MX(B / 2), MY(-0.6), ACO, 0.8) + txt(MX(B / 2), MY(-0.6) + 12, 'Armadura da sapata: ' + detTxt, 10, ACO, 'middle');
+    g += cotaV(MY(H), MY(0), MX(-0.5), 'H = ' + H + ' m');
+  } else {
+    const ep = dims.espParede, cob = 0.045;
+    g += rect(MX(0), MY(H), ep * escala + 40, H * escala, 'none', TINTA, 1.4);
+    g += line(MX(0.02), MY(H) + 6, MX(0.02), MY(0), ACO, 2.2);
+    for (let i = 0; i < dims.linhas; i++) { const hy = H - (i + 0.5) * (H / dims.linhas); g += `<rect x="${n(MX(0) - 6)}" y="${n(MY(hy) - 6)}" width="12" height="12" fill="none" stroke="${ACO}" stroke-width="1.6"/>` + txt(MX(0) + 20, MY(hy) + 4, 'placa/bloco de ancoragem do tirante', 9, ACO); }
+    g += txt(MX(0), MY(H) - 8, 'Malha dupla face — ' + detTxt, 11, ACO);
+    g += cotaV(MY(H), MY(0), MX(-0.5), 'H = ' + H + ' m');
+  }
+  g += notas(640, 100, 'ARMAÇÃO — NOTAS', [
+    'Aço CA-50; concreto fck ≥ 30 MPa.',
+    'Cobrimento nominal 4,5 cm (face em contato com o solo).',
+    'Bitolas/espaçamentos conforme memória de cálculo (NBR 6118:2023).',
+    'Traspasses e ancoragens conforme NBR 6118. Armadura de pele e distribuição Ø10 c/20.'
+  ], 250);
+  return wrap(W, Hpx, g, 'DETALHE DE ARMAÇÃO — ' + tituloSolucao(chave), 'Forma e armação prevista para execução (esquemático)');
+}
+
+// ------------------------ DETALHES DE DRENAGEM -----------------------------
+function detalheDrenagem(dc) {
+  const W = 900, Hpx = 470;
+  let g = '';
+  // Detalhe 1: canaleta trapezoidal
+  const cx = 150, cy = 180;
+  g += txt(cx, 90, 'DETALHE 1 — CANALETA', 11, TINTA, 'middle');
+  g += poly([[cx - 60, cy], [cx - 30, cy + 55], [cx + 30, cy + 55], [cx + 60, cy]], 'url(#hConc)', TINTA, 1.6);
+  g += poly([[cx - 45, cy + 12], [cx - 22, cy + 44], [cx + 22, cy + 44], [cx + 45, cy + 12]], '#eaf3f8', AGUA, 1.2);
+  g += cotaH(cx - 60, cx + 60, cy + 78, '≈ 0,60 m'); g += cotaV(cy, cy + 55, cx + 80, '0,30 m');
+  g += txt(cx, cy + 105, 'Concreto fck ≥ 20 MPa, e = 8 cm.', 10, '#33434a', 'middle');
+  g += txt(cx, cy + 120, 'Declividade ≥ 0,5%.', 10, '#33434a', 'middle');
+
+  // Detalhe 2: barbacã + dreno de tardoz
+  const bx = 430, by = 150;
+  g += txt(bx + 30, 90, 'DETALHE 2 — BARBACÃ + DRENO DE TARDOZ', 11, TINTA, 'middle');
+  g += rect(bx, by, 30, 150, 'url(#hConc)', TINTA, 1.4);            // parede
+  g += rect(bx + 30, by, 18, 150, 'none', '#3a8f5a', 1.4);          // geocomposto
+  g += line(bx + 39, by, bx + 39, by + 150, '#3a8f5a', 1.4, '4,3');
+  g += poly([[bx + 48, by], [bx + 120, by], [bx + 120, by + 150], [bx + 48, by + 150]], 'url(#hSolo)', 'none'); // solo
+  for (let i = 20; i < 150; i += 40) { g += `<circle cx="${bx + 15}" cy="${by + i}" r="4" fill="none" stroke="${AGUA}" stroke-width="1.4"/>`; g += line(bx, by + i, bx - 14, by + i + 6, AGUA, 1.4); }
+  g += txt(bx - 20, by + 170, 'Barbacã Ø75–100 mm', 10, AGUA);
+  g += txt(bx + 6, by - 8, 'geocomposto', 8.5, '#3a8f5a');
+  g += txt(bx + 95, by - 8, 'reaterro', 8.5, '#8a7a55');
+
+  // Detalhe 3: DHP
+  const dx = 700, dy = 150;
+  g += txt(dx + 75, 90, 'DETALHE 3 — DHP', 11, TINTA, 'middle');
+  g += poly([[dx, dy], [dx + 150, dy], [dx + 150, dy + 150], [dx, dy + 150]], 'url(#hSolo)', TINTA, 1);
+  g += line(dx, dy + 120, dx + 140, dy + 96, AGUA, 3) + `<circle cx="${dx}" cy="${dy + 120}" r="4" fill="${AGUA}"/>`;
+  g += txt(dx + 6, dy + 140, 'PVC ranhurado Ø50 mm', 9.5, AGUA);
+  g += txt(dx, dy + 175, 'L ≥ 6 m; envelope em geotêxtil.', 10, '#33434a');
+
+  g += notas(80, 345, 'NOTAS DE DRENAGEM', [
+    'Toda água superficial deve ser captada e conduzida a deságue seguro (NBR 11682).',
+    'Manutenção: limpeza de canaletas e barbacãs a cada 6 meses e após chuvas intensas.',
+    'DHP obrigatório quando há nível d\'água no maciço.'
+  ], 760);
+  return wrap(W, Hpx, g, 'DETALHES DAS ESTRUTURAS DE DRENAGEM', 'Seções construtivas — sem escala');
+}
+
+// ------------------------ orquestração -------------------------------------
+function tituloSolucao(chave) {
+  return ({
+    'muro-flexao': 'Muro de flexão (C.A.)',
+    'muro-gravidade-gabiao': 'Muro de gabiões',
+    'muro-gravidade-concreto': 'Muro de gravidade (concreto ciclópico)',
+    'solo-grampeado': 'Solo grampeado',
+    'cortina-atirantada': 'Cortina atirantada',
+    'solo-reforcado': 'Solo reforçado',
+    'retaludamento': 'Retaludamento',
+    'crib-wall-vegetado': 'Crib wall vegetado'
+  })[chave] || 'Contenção';
+}
+
+function gerarDesenhos(projeto, executivo) {
+  const dc = projeto.dadosCalculo;
+  if (!dc || !dc.chave) return null;
+  const dims = (executivo && executivo.dimensoes) || (typeof require !== 'undefined' ? require('./geometria') : window.GEO).dimensoes(dc.chave, dc.H, dc.soloChave);
+  const est = executivo && executivo.estrutural;
+  const pranchas = [
+    { id: 'corte', titulo: 'Corte transversal cotado', svg: corte(dc.chave, dims, dc) },
+    { id: 'planta', titulo: 'Planta de situação com drenagem', svg: plantaSituacao(dc.chave, dims, dc) },
+    { id: 'drenagem', titulo: 'Detalhes de drenagem', svg: detalheDrenagem(dc) }
+  ];
+  const arm = armacao(dc.chave, dims, dc, est);
+  if (arm) pranchas.splice(1, 0, { id: 'armacao', titulo: 'Detalhe de armação', svg: arm });
+  return pranchas;
+}
+
+const __api = { gerarDesenhos, corte, plantaSituacao, armacao, detalheDrenagem, tituloSolucao };
+if (typeof module !== 'undefined' && module.exports) module.exports = __api;
+if (typeof window !== 'undefined') window.DES = __api;
+
+})();
 </script>
 
 <script>
@@ -1020,6 +2066,68 @@ function mdParaHtml(md) {
     .replace(/^[-*] (.*)$/gm, '<li>$1</li>').replace(/(<li>.*<\/li>\n?)+/g, m => '<ul>' + m + '</ul>')
     .replace(/\n{2,}/g, '</p><p>').replace(/^(?!<)/, '<p>').concat('</p>');
 }
+
+// Renderiza as seções do projeto executivo: desenhos, estrutural, memória de
+// cálculo, quantitativos, orçamento EMOP/BDI, metodologia e referências.
+function money(v) { return 'R$ ' + Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function renderExecutivo(exe, des) {
+  if (!exe) return '';
+  let h = '';
+
+  if (des && des.length) {
+    h += '<div class="card"><h2>📐 Desenhos técnicos (pranchas)</h2>';
+    des.forEach(pr => { h += `<h3>${esc(pr.titulo)}</h3><div class="rolagem">${pr.svg}</div>`; });
+    h += '<p class="hint">Pranchas esquemáticas (sem escala), para orientação da execução; não substituem projeto executivo assinado por responsável técnico.</p></div>';
+  }
+
+  const est = exe.estrutural;
+  h += '<div class="card"><h2>🏗️ Dimensionamento estrutural</h2>';
+  h += `<p style="font-size:.9rem">${esc(est.resumo)}</p>`;
+  if (est.armadura && est.armadura.length) h += '<h3>Armadura / especificação</h3>' + lista(est.armadura);
+  if (est.verificacoes && est.verificacoes.length) {
+    h += '<h3>Verificações</h3><div class="rolagem"><table><tr><th>Verificação</th><th>Situação</th></tr>';
+    est.verificacoes.forEach(v => { const b = v.ok === true ? '<span class="badge ok">OK</span>' : v.ok === false ? '<span class="badge nao">REVER</span>' : '<span class="badge pende">ENSAIO</span>'; h += `<tr><td>${esc(v.verificacao)}${v.detalhe ? ` <span class="hint">(${esc(v.detalhe)})</span>` : ''}</td><td>${b}</td></tr>`; });
+    h += '</table></div>';
+  }
+  h += '</div>';
+
+  h += '<div class="card"><h2>🧮 Memória de cálculo</h2>';
+  exe.memoriaCalculo.forEach(sec => {
+    h += `<h3>${esc(sec.secao)}</h3><div class="rolagem"><table><tr><th>Descrição</th><th>Fórmula / referência</th><th>Resultado</th></tr>`;
+    sec.linhas.forEach(l => { h += `<tr><td>${esc(l.descricao)}</td><td>${esc(l.formula)}</td><td>${esc(l.resultado)}</td></tr>`; });
+    h += '</table></div>';
+  });
+  h += '</div>';
+
+  const orc = exe.orcamento, bdi = orc.bdi;
+  h += '<div class="card"><h2>📦 Planilha de materiais (quantitativos)</h2><div class="rolagem"><table><tr><th>#</th><th>Descrição</th><th>Un.</th><th>Quant.</th></tr>';
+  exe.quantitativos.forEach((q, i) => { h += `<tr><td>${i + 1}</td><td>${esc(q.descricao)}${q.obs ? ` <span class="hint">(${esc(q.obs)})</span>` : ''}</td><td>${esc(q.unidade)}</td><td>${q.quantidade}</td></tr>`; });
+  h += '</table></div>';
+  h += '<h2>💰 Orçamento estimativo (referência EMOP-RJ)</h2><div class="rolagem"><table><tr><th>#</th><th>Descrição</th><th>Un.</th><th>Quant.</th><th>P. unit.</th><th>Total</th></tr>';
+  orc.itens.forEach(it => { h += `<tr><td>${it.item}</td><td>${esc(it.descricao)}</td><td>${esc(it.unidade)}</td><td>${it.quantidade}</td><td>${money(it.precoUnitario)}</td><td>${money(it.total)}</td></tr>`; });
+  h += `<tr><th colspan="5" style="text-align:right">Subtotal (custo direto)</th><th>${money(orc.subtotal)}</th></tr>`;
+  h += `<tr><th colspan="5" style="text-align:right">BDI (${orc.bdi.bdiSugerido}%)</th><th>${money(orc.valorBDI)}</th></tr>`;
+  h += `<tr><th colspan="5" style="text-align:right">TOTAL com BDI</th><th>${money(orc.valorTotal)}</th></tr>`;
+  h += '</table></div>';
+  h += `<p class="hint">Custo por metro de contenção: ${money(orc.custoPorMetro)}/m. ${esc(orc.dataBase)}.</p>`;
+  h += '<h3>Sugestão de BDI (Acórdão TCU 2.622/2013 — padrão EMOP)</h3>';
+  h += `<p style="font-size:.9rem">Tipo de obra: <strong>${esc(bdi.tipoObra)}</strong>. Faixa referencial: ${esc(bdi.faixaTCU)}. <strong>BDI sugerido: ${bdi.bdiSugerido}%</strong>.</p>`;
+  h += `<p style="font-size:.85rem"><strong>Fórmula:</strong> ${esc(bdi.formula)} → BDI da composição-exemplo: ${bdi.bdiCalculadoComposicao}%.</p>`;
+  h += '<div class="rolagem"><table><tr><th>Componente</th><th>Valor</th></tr>';
+  bdi.composicao.forEach(c => { h += `<tr><td>${esc(c.item)}</td><td>${esc(c.valor)}</td></tr>`; });
+  h += `</table></div><p class="hint">${esc(bdi.observacao)}</p></div>`;
+
+  h += '<div class="card"><h2>📖 Metodologia de cálculo (estabilidade de taludes)</h2>';
+  exe.metodologia.itens.forEach(m => { h += `<h3>${esc(m.etapa)}</h3><p style="font-size:.88rem">${esc(m.texto)}</p>`; });
+  h += '<h2>Fontes dos parâmetros geotécnicos (ABNT)</h2><div class="rolagem"><table><tr><th>Parâmetro</th><th>Valor típico</th><th>Fonte (ABNT/bibliografia)</th></tr>';
+  exe.fontesParametros.forEach(f => { h += `<tr><td>${esc(f.parametro)}</td><td>${esc(f.valorTipico)}</td><td>${esc(f.fonte)}</td></tr>`; });
+  h += '</table></div>';
+  h += '<h2>Referências bibliográficas (ABNT NBR 6023)</h2><ol style="font-size:.85rem;line-height:1.55;padding-left:20px">';
+  exe.referencias.forEach(r => { h += `<li style="margin:5px 0">${esc(r)}</li>`; });
+  h += '</ol></div>';
+  return h;
+}
+
 function lerArquivo(input) {
   const f = input.files && input.files[0];
   if (!f) return Promise.resolve(null);
@@ -1233,6 +2341,8 @@ function render(d) {
       <div class="rolagem"><table><tr><th>Norma</th><th>Escopo</th></tr>${p.normasAplicaveis.map(n => `<tr><td>${esc(n.norma)}</td><td>${esc(n.escopo)}</td></tr>`).join('')}</table></div>
     </div>
 
+    ${renderExecutivo(d.executivo, d.desenhos)}
+
     <div class="card">
       <h2>📝 Memorial descritivo</h2>
       <div class="memorial">${mdParaHtml(d.memorial)}</div>
@@ -1306,6 +2416,8 @@ $('#form').addEventListener('submit', async ev => {
 
     $('#progresso-txt').textContent = 'Aplicando as NBRs e dimensionando a contenção…';
     const projeto = NBR.gerarProjetoContencao(parametros);
+    const executivo = EXEC.gerarExecutivo(projeto);
+    const desenhos = DES.gerarDesenhos(projeto, executivo);
 
     let memorial;
     if (apiKey) {
@@ -1317,7 +2429,7 @@ $('#form').addEventListener('submit', async ev => {
     }
 
     render({
-      projeto, memorial, leituraIA: extracao, modo,
+      projeto, executivo, desenhos, memorial, leituraIA: extracao, modo,
       arquivos: { topografia: topo ? topo.nome : null, projeto: proj ? proj.nome : null }
     });
   } catch (e) {

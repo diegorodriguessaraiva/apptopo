@@ -17,7 +17,15 @@ const fs = require('fs');
 const path = require('path');
 
 const raiz = path.join(__dirname, '..');
-const engine = fs.readFileSync(path.join(raiz, 'lib', 'nbr.js'), 'utf8');
+// Ordem importa: geometria e referências antes de executivo (que os usa).
+// No navegador cada módulo se registra em window.* (NBR, GEO, REF, EXEC, DES).
+const MODULOS = ['geometria.js', 'referencias.js', 'nbr.js', 'executivo.js', 'desenhos.js'];
+// Cada módulo é isolado num IIFE para não haver colisão de identificadores de
+// topo (ex.: __api, r2) entre os arquivos ao concatená-los num único <script>.
+// No navegador cada módulo se registra em window.* (NBR, GEO, REF, EXEC, DES).
+const engine = MODULOS.map(m =>
+  `// ===== lib/${m} =====\n;(function(){\n${fs.readFileSync(path.join(raiz, 'lib', m), 'utf8')}\n})();`
+).join('\n');
 const fragmentoBruto = fs.readFileSync(path.join(raiz, 'web', 'app.html'), 'utf8');
 
 const MARCADOR = '/*__NBR_ENGINE__*/';

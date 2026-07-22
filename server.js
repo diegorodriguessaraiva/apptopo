@@ -19,6 +19,8 @@ const express = require('express');
 const multer = require('multer');
 
 const { gerarProjetoContencao, SOLOS, SOBRECARGA_USO } = require('./lib/nbr');
+const { gerarExecutivo } = require('./lib/executivo');
+const { gerarDesenhos } = require('./lib/desenhos');
 const ai = require('./lib/ai');
 
 const app = express();
@@ -115,8 +117,10 @@ app.post(
         riscoMateriais: val('riscoMateriais', 'riscoMateriais')
       };
 
-      // ---- Etapa 3: motor determinístico NBR --------------------------------
+      // ---- Etapa 3: motor determinístico NBR + projeto executivo ------------
       const projeto = gerarProjetoContencao(parametros);
+      const executivo = gerarExecutivo(projeto);
+      const desenhos = gerarDesenhos(projeto, executivo);
 
       // ---- Etapa 4: memorial descritivo -------------------------------------
       let memorial;
@@ -142,6 +146,8 @@ app.post(
         },
         leituraIA: extracao,
         projeto,
+        executivo,
+        desenhos,
         memorial
       });
     } catch (err) {

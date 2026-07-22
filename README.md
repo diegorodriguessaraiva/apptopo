@@ -21,11 +21,24 @@ O sistema então:
 2. **Aplica um motor de engenharia determinístico** baseado nas NBRs — cálculo de
    empuxos (Rankine), fatores de segurança exigidos, seleção e ranqueamento de
    soluções, pré-dimensionamento, verificações de deslizamento/tombamento;
-3. **Retorna o anteprojeto de contenção** — solução recomendada e alternativas,
-   geometria preliminar, materiais, plano de drenagem, investigações geotécnicas,
-   etapas executivas, verificações de estabilidade, normas aplicáveis e um
-   **memorial descritivo** redigido pela IA. O relatório pode ser impresso/salvo
-   em PDF ou baixado em JSON.
+3. **Retorna um projeto de contenção completo** — solução recomendada e
+   alternativas, verificações de estabilidade, plano de drenagem, investigações,
+   etapas executivas, normas aplicáveis e **memorial descritivo** (IA). Além disso:
+   - **Desenhos técnicos (SVG)**: corte cotado, planta de situação com a drenagem
+     desenhada, detalhe de armação e detalhes das estruturas de drenagem;
+   - **Dimensionamento estrutural** (concreto/aço — NBR 6118) com armadura;
+   - **Memória de cálculo** passo a passo (empuxos, estabilidade, estrutural);
+   - **Planilha de materiais** (quantitativos) com quantidades;
+   - **Orçamento estimativo** com preços de referência padrão **EMOP-RJ (SCO)**,
+     **BDI** sugerido e composição (Acórdão TCU 2.622/2013);
+   - **Metodologia de cálculo** e **referências bibliográficas (ABNT NBR 6023)**,
+     com a fonte de cada parâmetro geotécnico adotado.
+
+   O relatório pode ser impresso/salvo em PDF ou baixado em JSON.
+
+   > ⚠️ Os desenhos são **esquemáticos (sem escala)**, o dimensionamento é
+   > **preliminar** e os preços são **indicativos** (substituir pela tabela EMOP
+   > vigente). Tudo deve ser verificado e assinado por engenheiro habilitado (ART).
 
 ## Arquitetura
 

@@ -241,6 +241,68 @@ function mdParaHtml(md) {
     .replace(/^[-*] (.*)$/gm, '<li>$1</li>').replace(/(<li>.*<\/li>\n?)+/g, m => '<ul>' + m + '</ul>')
     .replace(/\n{2,}/g, '</p><p>').replace(/^(?!<)/, '<p>').concat('</p>');
 }
+
+// Renderiza as seções do projeto executivo: desenhos, estrutural, memória de
+// cálculo, quantitativos, orçamento EMOP/BDI, metodologia e referências.
+function money(v) { return 'R$ ' + Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+function renderExecutivo(exe, des) {
+  if (!exe) return '';
+  let h = '';
+
+  if (des && des.length) {
+    h += '<div class="card"><h2>📐 Desenhos técnicos (pranchas)</h2>';
+    des.forEach(pr => { h += `<h3>${esc(pr.titulo)}</h3><div class="rolagem">${pr.svg}</div>`; });
+    h += '<p class="hint">Pranchas esquemáticas (sem escala), para orientação da execução; não substituem projeto executivo assinado por responsável técnico.</p></div>';
+  }
+
+  const est = exe.estrutural;
+  h += '<div class="card"><h2>🏗️ Dimensionamento estrutural</h2>';
+  h += `<p style="font-size:.9rem">${esc(est.resumo)}</p>`;
+  if (est.armadura && est.armadura.length) h += '<h3>Armadura / especificação</h3>' + lista(est.armadura);
+  if (est.verificacoes && est.verificacoes.length) {
+    h += '<h3>Verificações</h3><div class="rolagem"><table><tr><th>Verificação</th><th>Situação</th></tr>';
+    est.verificacoes.forEach(v => { const b = v.ok === true ? '<span class="badge ok">OK</span>' : v.ok === false ? '<span class="badge nao">REVER</span>' : '<span class="badge pende">ENSAIO</span>'; h += `<tr><td>${esc(v.verificacao)}${v.detalhe ? ` <span class="hint">(${esc(v.detalhe)})</span>` : ''}</td><td>${b}</td></tr>`; });
+    h += '</table></div>';
+  }
+  h += '</div>';
+
+  h += '<div class="card"><h2>🧮 Memória de cálculo</h2>';
+  exe.memoriaCalculo.forEach(sec => {
+    h += `<h3>${esc(sec.secao)}</h3><div class="rolagem"><table><tr><th>Descrição</th><th>Fórmula / referência</th><th>Resultado</th></tr>`;
+    sec.linhas.forEach(l => { h += `<tr><td>${esc(l.descricao)}</td><td>${esc(l.formula)}</td><td>${esc(l.resultado)}</td></tr>`; });
+    h += '</table></div>';
+  });
+  h += '</div>';
+
+  const orc = exe.orcamento, bdi = orc.bdi;
+  h += '<div class="card"><h2>📦 Planilha de materiais (quantitativos)</h2><div class="rolagem"><table><tr><th>#</th><th>Descrição</th><th>Un.</th><th>Quant.</th></tr>';
+  exe.quantitativos.forEach((q, i) => { h += `<tr><td>${i + 1}</td><td>${esc(q.descricao)}${q.obs ? ` <span class="hint">(${esc(q.obs)})</span>` : ''}</td><td>${esc(q.unidade)}</td><td>${q.quantidade}</td></tr>`; });
+  h += '</table></div>';
+  h += '<h2>💰 Orçamento estimativo (referência EMOP-RJ)</h2><div class="rolagem"><table><tr><th>#</th><th>Descrição</th><th>Un.</th><th>Quant.</th><th>P. unit.</th><th>Total</th></tr>';
+  orc.itens.forEach(it => { h += `<tr><td>${it.item}</td><td>${esc(it.descricao)}</td><td>${esc(it.unidade)}</td><td>${it.quantidade}</td><td>${money(it.precoUnitario)}</td><td>${money(it.total)}</td></tr>`; });
+  h += `<tr><th colspan="5" style="text-align:right">Subtotal (custo direto)</th><th>${money(orc.subtotal)}</th></tr>`;
+  h += `<tr><th colspan="5" style="text-align:right">BDI (${orc.bdi.bdiSugerido}%)</th><th>${money(orc.valorBDI)}</th></tr>`;
+  h += `<tr><th colspan="5" style="text-align:right">TOTAL com BDI</th><th>${money(orc.valorTotal)}</th></tr>`;
+  h += '</table></div>';
+  h += `<p class="hint">Custo por metro de contenção: ${money(orc.custoPorMetro)}/m. ${esc(orc.dataBase)}.</p>`;
+  h += '<h3>Sugestão de BDI (Acórdão TCU 2.622/2013 — padrão EMOP)</h3>';
+  h += `<p style="font-size:.9rem">Tipo de obra: <strong>${esc(bdi.tipoObra)}</strong>. Faixa referencial: ${esc(bdi.faixaTCU)}. <strong>BDI sugerido: ${bdi.bdiSugerido}%</strong>.</p>`;
+  h += `<p style="font-size:.85rem"><strong>Fórmula:</strong> ${esc(bdi.formula)} → BDI da composição-exemplo: ${bdi.bdiCalculadoComposicao}%.</p>`;
+  h += '<div class="rolagem"><table><tr><th>Componente</th><th>Valor</th></tr>';
+  bdi.composicao.forEach(c => { h += `<tr><td>${esc(c.item)}</td><td>${esc(c.valor)}</td></tr>`; });
+  h += `</table></div><p class="hint">${esc(bdi.observacao)}</p></div>`;
+
+  h += '<div class="card"><h2>📖 Metodologia de cálculo (estabilidade de taludes)</h2>';
+  exe.metodologia.itens.forEach(m => { h += `<h3>${esc(m.etapa)}</h3><p style="font-size:.88rem">${esc(m.texto)}</p>`; });
+  h += '<h2>Fontes dos parâmetros geotécnicos (ABNT)</h2><div class="rolagem"><table><tr><th>Parâmetro</th><th>Valor típico</th><th>Fonte (ABNT/bibliografia)</th></tr>';
+  exe.fontesParametros.forEach(f => { h += `<tr><td>${esc(f.parametro)}</td><td>${esc(f.valorTipico)}</td><td>${esc(f.fonte)}</td></tr>`; });
+  h += '</table></div>';
+  h += '<h2>Referências bibliográficas (ABNT NBR 6023)</h2><ol style="font-size:.85rem;line-height:1.55;padding-left:20px">';
+  exe.referencias.forEach(r => { h += `<li style="margin:5px 0">${esc(r)}</li>`; });
+  h += '</ol></div>';
+  return h;
+}
+
 function lerArquivo(input) {
   const f = input.files && input.files[0];
   if (!f) return Promise.resolve(null);
@@ -454,6 +516,8 @@ function render(d) {
       <div class="rolagem"><table><tr><th>Norma</th><th>Escopo</th></tr>${p.normasAplicaveis.map(n => `<tr><td>${esc(n.norma)}</td><td>${esc(n.escopo)}</td></tr>`).join('')}</table></div>
     </div>
 
+    ${renderExecutivo(d.executivo, d.desenhos)}
+
     <div class="card">
       <h2>📝 Memorial descritivo</h2>
       <div class="memorial">${mdParaHtml(d.memorial)}</div>
@@ -527,6 +591,8 @@ $('#form').addEventListener('submit', async ev => {
 
     $('#progresso-txt').textContent = 'Aplicando as NBRs e dimensionando a contenção…';
     const projeto = NBR.gerarProjetoContencao(parametros);
+    const executivo = EXEC.gerarExecutivo(projeto);
+    const desenhos = DES.gerarDesenhos(projeto, executivo);
 
     let memorial;
     if (apiKey) {
@@ -538,7 +604,7 @@ $('#form').addEventListener('submit', async ev => {
     }
 
     render({
-      projeto, memorial, leituraIA: extracao, modo,
+      projeto, executivo, desenhos, memorial, leituraIA: extracao, modo,
       arquivos: { topografia: topo ? topo.nome : null, projeto: proj ? proj.nome : null }
     });
   } catch (e) {
