@@ -202,9 +202,12 @@
 'use strict';
 const $ = s => document.querySelector(s);
 // Google Gemini — nível gratuito (chave em https://aistudio.google.com/apikey).
-// gemini-2.5-flash: forte em visão/documentos e disponível na cota gratuita.
-const MODELO = 'gemini-2.5-flash';
+// O modelo é detectado automaticamente a partir do que a chave pode usar,
+// com fallback para aliases estáveis — assim não quebra quando o Google
+// aposenta um nome de modelo.
 const API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
+const CANDIDATOS = ['gemini-flash-latest', 'gemini-2.5-flash', 'gemini-2.0-flash', 'gemini-flash-lite-latest', 'gemini-2.0-flash-001', 'gemini-pro-latest'];
+let modeloResolvido = null; // memoriza o modelo que funcionou
 
 // ---------- opções dos selects ----------
 Object.entries(NBR.SOLOS).forEach(([chave, s]) => {
@@ -256,8 +259,39 @@ function lerArquivo(input) {
 // ---------- chamadas diretas à API do Google Gemini (navegador) ----------
 const SYSTEM_GEOTECNIA = 'Você é um engenheiro geotécnico brasileiro especialista em estabilidade de encostas e nas normas ABNT NBR (11682, 6122, 5629, 16920-1/2, 6484, 9061, 6118). Você interpreta plantas topográficas, curvas de nível, cotas, escalas e projetos arquitetônicos com rigor técnico.';
 
-async function chamarGemini(apiKey, body) {
-  const url = API_BASE + '/' + encodeURIComponent(MODELO) + ':generateContent?key=' + encodeURIComponent(apiKey);
+function pontuarModelo(nome) {
+  let s = 0;
+  if (/gemini/.test(nome)) s += 4; else s -= 6;
+  if (/flash/.test(nome)) s += 10;
+  if (/latest/.test(nome)) s += 6;
+  if (/lite/.test(nome)) s -= 2;
+  if (/(exp|preview)/.test(nome)) s -= 4;
+  const m = nome.match(/gemini-(\d+)(?:\.(\d+))?/);
+  if (m) s += (parseInt(m[1], 10) || 0) * 2 + (parseInt(m[2] || '0', 10) || 0) * 0.3;
+  return s;
+}
+
+async function listarModelos(apiKey) {
+  const resp = await fetch(API_BASE + '?key=' + encodeURIComponent(apiKey) + '&pageSize=200');
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok) throw new Error((data.error && data.error.message) || ('HTTP ' + resp.status));
+  return (data.models || [])
+    .filter(m => (m.supportedGenerationMethods || []).indexOf('generateContent') !== -1)
+    .map(m => String(m.name || '').replace(/^models\//, ''))
+    .filter(n => n && !/(embedding|aqa|tts|image-generation|imagen|live|gemma)/i.test(n))
+    .sort((a, b) => pontuarModelo(b) - pontuarModelo(a));
+}
+
+async function ordemDeModelos(apiKey) {
+  const lista = [];
+  if (modeloResolvido) lista.push(modeloResolvido);
+  try { lista.push(...await listarModelos(apiKey)); } catch (e) { /* usa candidatos */ }
+  lista.push(...CANDIDATOS);
+  return lista.filter((v, i) => lista.indexOf(v) === i);
+}
+
+async function chamarGeminiModelo(apiKey, model, body) {
+  const url = API_BASE + '/' + encodeURIComponent(model) + ':generateContent?key=' + encodeURIComponent(apiKey);
   let resp;
   try {
     resp = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
@@ -270,6 +304,9 @@ async function chamarGemini(apiKey, body) {
     const msg = dados && dados.error && dados.error.message ? dados.error.message : ('HTTP ' + resp.status);
     if (resp.status === 400 && /API key not valid/i.test(msg)) throw new Error('Chave do Gemini inválida. Verifique em aistudio.google.com/apikey.');
     if (resp.status === 429) throw new Error('Limite gratuito do Gemini atingido no momento (429). Aguarde e tente novamente.');
+    if (resp.status === 404 || /no longer available|not found|not supported|does not exist|is not available/i.test(msg)) {
+      const err = new Error(msg); err.modeloIndisponivel = true; throw err;
+    }
     throw new Error('Erro da API do Gemini: ' + msg);
   }
   if (dados.promptFeedback && dados.promptFeedback.blockReason) throw new Error('Conteúdo bloqueado pelo Gemini (' + dados.promptFeedback.blockReason + ').');
@@ -277,6 +314,23 @@ async function chamarGemini(apiKey, body) {
   if (!cand) throw new Error('O Gemini retornou uma resposta vazia.');
   if (cand.finishReason && ['STOP', 'MAX_TOKENS'].indexOf(cand.finishReason) === -1) throw new Error('Geração interrompida pelo Gemini (' + cand.finishReason + ').');
   return ((cand.content && cand.content.parts) || []).map(p => p.text || '').join('');
+}
+
+async function chamarGemini(apiKey, body) {
+  const tentativas = await ordemDeModelos(apiKey);
+  let ultimoErro;
+  for (const model of tentativas) {
+    try {
+      const texto = await chamarGeminiModelo(apiKey, model, body);
+      modeloResolvido = model;
+      return texto;
+    } catch (e) {
+      ultimoErro = e;
+      if (e.modeloIndisponivel) continue;
+      throw e;
+    }
+  }
+  throw ultimoErro || new Error('Nenhum modelo do Gemini disponível para esta chave.');
 }
 
 // responseSchema do Gemini usa tipos em MAIÚSCULO
@@ -437,7 +491,7 @@ $('#form').addEventListener('submit', async ev => {
     if (apiKey && (topo || proj)) {
       $('#progresso-txt').textContent = 'A IA está lendo os documentos…';
       extracao = await extrairParametrosIA(apiKey, topo, proj, descricao);
-      modo = 'Documentos analisados por IA (' + MODELO + ')';
+      modo = 'Documentos analisados por IA — Google Gemini (' + (modeloResolvido || 'automático') + ')';
     }
 
     // prioridade: formulário > IA > padrão do motor

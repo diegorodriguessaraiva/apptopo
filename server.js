@@ -44,7 +44,7 @@ app.get('/api/opcoes', (req, res) => {
     solos: Object.entries(SOLOS).map(([chave, s]) => ({ chave, nome: s.nome })),
     usos: Object.keys(SOBRECARGA_USO),
     iaDisponivel: ai.clienteDisponivel(),
-    modelo: ai.clienteDisponivel() ? ai.MODEL : null
+    modelo: ai.clienteDisponivel() ? ai.modeloAtual() : null
   });
 });
 
@@ -159,7 +159,7 @@ app.use((err, req, res, next) => {
 
 app.listen(PORT, () => {
   console.log(`Contenção de Encostas NBR — servidor em http://localhost:${PORT}`);
-  console.log(`Análise por IA: ${ai.clienteDisponivel() ? `ativa (modelo ${ai.MODEL})` : 'INATIVA — defina ANTHROPIC_API_KEY no .env'}`);
+  console.log(`Análise por IA: ${ai.clienteDisponivel() ? `ativa (modelo: ${ai.modeloAtual()})` : 'INATIVA — defina GEMINI_API_KEY no .env'}`);
 });
 
 module.exports = app;
