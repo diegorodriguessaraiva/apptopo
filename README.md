@@ -15,7 +15,7 @@ O usuário envia dois documentos — **PDF, JPEG ou PNG**:
 
 O sistema então:
 
-1. **Analisa os documentos com IA (Claude)** — lê curvas de nível, cotas, escalas e
+1. **Analisa os documentos com IA (Google Gemini — grátis)** — lê curvas de nível, cotas, escalas e
    legendas para estimar altura do desnível, inclinação, extensão, indícios de solo
    e de água, posição do projeto em relação ao talude e os níveis de risco da NBR 11682;
 2. **Aplica um motor de engenharia determinístico** baseado nas NBRs — cálculo de
@@ -32,7 +32,7 @@ O sistema então:
 ```
 public/index.html   Interface web (formulário de upload + relatório imprimível)
 server.js           API Express — POST /api/analisar (multipart) e GET /api/opcoes
-lib/ai.js           Análise de visão com Claude (extração estruturada + memorial)
+lib/ai.js           Análise de visão com Google Gemini (extração estruturada + memorial)
 lib/nbr.js          Motor de engenharia NBR (determinístico)
 ```
 
@@ -76,9 +76,10 @@ configurado na pasta `/docs`).
    `index.html`.
 
 Nessa versão, o motor NBR roda no próprio navegador (modo determinístico sempre
-funciona). Para a **análise por IA dos documentos**, informe sua chave da API
-Anthropic no formulário — a chave fica apenas no seu navegador e as chamadas vão
-diretamente para `api.anthropic.com`.
+funciona). Para a **análise por IA dos documentos**, crie uma chave **gratuita**
+do Google Gemini em <https://aistudio.google.com/apikey> (sem cartão de crédito) e
+informe-a no formulário — a chave fica apenas no seu navegador e as chamadas vão
+diretamente para a API do Google.
 
 Após alterar `web/app.html` ou `lib/nbr.js`, regenere com `npm run build:web`.
 
@@ -88,11 +89,11 @@ Requisitos: Node.js ≥ 18.
 
 ```bash
 npm install
-cp .env.example .env   # e preencha ANTHROPIC_API_KEY
+cp .env.example .env   # e preencha GEMINI_API_KEY (grátis: aistudio.google.com/apikey)
 npm start              # http://localhost:3000
 ```
 
-Sem `ANTHROPIC_API_KEY` o aplicativo roda em **modo determinístico**: a leitura de
+Sem `GEMINI_API_KEY` o aplicativo roda em **modo determinístico**: a leitura de
 plantas por IA fica inativa e os parâmetros devem ser informados no formulário —
 o motor NBR e o relatório continuam funcionando normalmente.
 

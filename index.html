@@ -125,12 +125,14 @@
       </fieldset>
 
       <fieldset>
-        <legend>2 · Análise por IA (opcional)</legend>
-        <label for="f-key">Chave da API Anthropic (Claude)
-          <div class="hint">Necessária para a IA ler os documentos e redigir o memorial. A chave fica somente no seu navegador
-          e as chamadas vão diretamente para api.anthropic.com. Sem chave, o app funciona no modo determinístico com os parâmetros abaixo.</div>
+        <legend>2 · Análise por IA — Google Gemini (grátis, opcional)</legend>
+        <label for="f-key">Chave da API do Google Gemini
+          <div class="hint">Necessária para a IA ler os documentos e redigir o memorial. Crie uma chave <strong>gratuita</strong>
+          (sem cartão) em <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a>.
+          A chave fica somente no seu navegador e as chamadas vão diretamente para o Google. Sem chave, o app funciona no
+          modo determinístico com os parâmetros abaixo.</div>
         </label>
-        <input id="f-key" type="password" name="apiKey" placeholder="sk-ant-…" autocomplete="off">
+        <input id="f-key" type="password" name="apiKey" placeholder="AIza…" autocomplete="off">
         <label class="check"><input type="checkbox" id="f-lembrar"> Lembrar a chave neste navegador</label>
       </fieldset>
 
@@ -978,8 +980,10 @@ if (typeof window !== 'undefined') window.NBR = __api;
 (function () {
 'use strict';
 const $ = s => document.querySelector(s);
-const MODELO = 'claude-opus-4-8';
-const API_URL = 'https://api.anthropic.com/v1/messages';
+// Google Gemini — nível gratuito (chave em https://aistudio.google.com/apikey).
+// gemini-2.5-flash: forte em visão/documentos e disponível na cota gratuita.
+const MODELO = 'gemini-2.5-flash';
+const API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
 
 // ---------- opções dos selects ----------
 Object.entries(NBR.SOLOS).forEach(([chave, s]) => {
@@ -991,11 +995,11 @@ Object.keys(NBR.SOBRECARGA_USO).forEach(u => {
   const op = document.createElement('option'); op.value = u; op.textContent = ROTULOS_USO[u] || u;
   $('#sel-uso').appendChild(op);
 });
-$('#nota-modo').textContent = 'Modo determinístico sempre disponível: sem chave de IA, informe ao menos a altura do desnível. Com chave, os documentos são lidos automaticamente.';
+$('#nota-modo').textContent = 'Modo determinístico sempre disponível: sem chave de IA, informe ao menos a altura do desnível. Com a chave gratuita do Gemini, os documentos são lidos automaticamente.';
 
 // chave lembrada (localStorage pode estar indisponível em ambientes restritos)
 try {
-  const k = localStorage.getItem('nbr_api_key');
+  const k = localStorage.getItem('nbr_gemini_key');
   if (k) { $('#f-key').value = k; $('#f-lembrar').checked = true; }
 } catch (e) { /* sem armazenamento */ }
 
@@ -1028,90 +1032,81 @@ function lerArquivo(input) {
   });
 }
 
-// ---------- chamadas diretas à API da Anthropic (navegador) ----------
-async function chamarClaude(apiKey, body) {
+// ---------- chamadas diretas à API do Google Gemini (navegador) ----------
+const SYSTEM_GEOTECNIA = 'Você é um engenheiro geotécnico brasileiro especialista em estabilidade de encostas e nas normas ABNT NBR (11682, 6122, 5629, 16920-1/2, 6484, 9061, 6118). Você interpreta plantas topográficas, curvas de nível, cotas, escalas e projetos arquitetônicos com rigor técnico.';
+
+async function chamarGemini(apiKey, body) {
+  const url = API_BASE + '/' + encodeURIComponent(MODELO) + ':generateContent?key=' + encodeURIComponent(apiKey);
   let resp;
   try {
-    resp = await fetch(API_URL, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        'x-api-key': apiKey,
-        'anthropic-version': '2023-06-01',
-        'anthropic-dangerous-direct-browser-access': 'true'
-      },
-      body: JSON.stringify(body)
-    });
+    resp = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
   } catch (e) {
-    throw new Error('Não foi possível chamar a IA a partir deste ambiente (rede bloqueada). ' +
+    throw new Error('Não foi possível chamar o Gemini a partir deste ambiente (rede bloqueada). ' +
       'Abra o app pelo GitHub Pages ou rode o servidor local, ou use o modo determinístico preenchendo os parâmetros.');
   }
-  const dados = await resp.json();
+  const dados = await resp.json().catch(() => ({}));
   if (!resp.ok) {
-    const msg = dados && dados.error && dados.error.message ? dados.error.message : `HTTP ${resp.status}`;
-    if (resp.status === 401) throw new Error('Chave da API inválida ou revogada (401). Verifique a chave.');
-    throw new Error('Erro da API da IA: ' + msg);
+    const msg = dados && dados.error && dados.error.message ? dados.error.message : ('HTTP ' + resp.status);
+    if (resp.status === 400 && /API key not valid/i.test(msg)) throw new Error('Chave do Gemini inválida. Verifique em aistudio.google.com/apikey.');
+    if (resp.status === 429) throw new Error('Limite gratuito do Gemini atingido no momento (429). Aguarde e tente novamente.');
+    throw new Error('Erro da API do Gemini: ' + msg);
   }
-  if (dados.stop_reason === 'refusal') throw new Error('A IA recusou a análise deste conteúdo.');
-  return dados;
+  if (dados.promptFeedback && dados.promptFeedback.blockReason) throw new Error('Conteúdo bloqueado pelo Gemini (' + dados.promptFeedback.blockReason + ').');
+  const cand = dados.candidates && dados.candidates[0];
+  if (!cand) throw new Error('O Gemini retornou uma resposta vazia.');
+  if (cand.finishReason && ['STOP', 'MAX_TOKENS'].indexOf(cand.finishReason) === -1) throw new Error('Geração interrompida pelo Gemini (' + cand.finishReason + ').');
+  return ((cand.content && cand.content.parts) || []).map(p => p.text || '').join('');
 }
 
+// responseSchema do Gemini usa tipos em MAIÚSCULO
 const SCHEMA_EXTRACAO = {
-  type: 'object', additionalProperties: false,
-  required: ['alturaTalude_m','inclinacaoTalude_graus','extensao_m','situacao','tipoSoloProvavel','usoPrevisto','aguaPresente','espacoDisponivel','acessoRestrito','riscoVidas','riscoMateriais','confiancaLeitura','observacoesTopografia','observacoesProjeto','alertas'],
+  type: 'OBJECT',
   properties: {
-    alturaTalude_m: { type: 'number' }, inclinacaoTalude_graus: { type: 'number' }, extensao_m: { type: 'number' },
-    situacao: { type: 'string', enum: ['corte','aterro','natural'] },
-    tipoSoloProvavel: { type: 'string', enum: ['areia-fofa','areia-compacta','silte','argila-mole','argila-rija','solo-residual','aterro-compactado','aterro-lancado','rocha-alterada'] },
-    usoPrevisto: { type: 'string', enum: ['nenhum','residencial-unifamiliar','residencial-multifamiliar','comercial','industrial','via-leve','via-pesada','estacionamento','area-verde'] },
-    aguaPresente: { type: 'boolean' }, espacoDisponivel: { type: 'boolean' }, acessoRestrito: { type: 'boolean' },
-    riscoVidas: { type: 'string', enum: ['alto','medio','baixo'] }, riscoMateriais: { type: 'string', enum: ['alto','medio','baixo'] },
-    confiancaLeitura: { type: 'string', enum: ['alta','media','baixa'] },
-    observacoesTopografia: { type: 'string' }, observacoesProjeto: { type: 'string' },
-    alertas: { type: 'array', items: { type: 'string' } }
-  }
+    alturaTalude_m: { type: 'NUMBER' }, inclinacaoTalude_graus: { type: 'NUMBER' }, extensao_m: { type: 'NUMBER' },
+    situacao: { type: 'STRING', enum: ['corte','aterro','natural'] },
+    tipoSoloProvavel: { type: 'STRING', enum: ['areia-fofa','areia-compacta','silte','argila-mole','argila-rija','solo-residual','aterro-compactado','aterro-lancado','rocha-alterada'] },
+    usoPrevisto: { type: 'STRING', enum: ['nenhum','residencial-unifamiliar','residencial-multifamiliar','comercial','industrial','via-leve','via-pesada','estacionamento','area-verde'] },
+    aguaPresente: { type: 'BOOLEAN' }, espacoDisponivel: { type: 'BOOLEAN' }, acessoRestrito: { type: 'BOOLEAN' },
+    riscoVidas: { type: 'STRING', enum: ['alto','medio','baixo'] }, riscoMateriais: { type: 'STRING', enum: ['alto','medio','baixo'] },
+    confiancaLeitura: { type: 'STRING', enum: ['alta','media','baixa'] },
+    observacoesTopografia: { type: 'STRING' }, observacoesProjeto: { type: 'STRING' },
+    alertas: { type: 'ARRAY', items: { type: 'STRING' } }
+  },
+  required: ['alturaTalude_m','inclinacaoTalude_graus','extensao_m','situacao','tipoSoloProvavel','usoPrevisto','aguaPresente','espacoDisponivel','acessoRestrito','riscoVidas','riscoMateriais','confiancaLeitura','observacoesTopografia','observacoesProjeto','alertas'],
+  propertyOrdering: ['alturaTalude_m','inclinacaoTalude_graus','extensao_m','situacao','tipoSoloProvavel','usoPrevisto','aguaPresente','espacoDisponivel','acessoRestrito','riscoVidas','riscoMateriais','confiancaLeitura','observacoesTopografia','observacoesProjeto','alertas']
 };
 
 function blocoArquivo(a) {
-  if (a.mediaType === 'application/pdf') {
-    return { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: a.base64 } };
-  }
-  return { type: 'image', source: { type: 'base64', media_type: a.mediaType, data: a.base64 } };
+  return { inlineData: { mimeType: a.mediaType, data: a.base64 } };
 }
 
 async function extrairParametrosIA(apiKey, topo, proj, descricao) {
-  const conteudo = [];
-  if (topo) { conteudo.push({ type: 'text', text: 'DOCUMENTO 1 — Levantamento topográfico / imagem do terreno:' }); conteudo.push(blocoArquivo(topo)); }
-  if (proj) { conteudo.push({ type: 'text', text: 'DOCUMENTO 2 — Projeto final desejado para o local:' }); conteudo.push(blocoArquivo(proj)); }
-  conteudo.push({ type: 'text', text:
-    'Analise os documentos acima como engenheiro geotécnico sênior brasileiro. Extraia os parâmetros para conceber uma contenção de encosta conforme a NBR 11682. ' +
+  const parts = [];
+  if (topo) { parts.push({ text: 'DOCUMENTO 1 — Levantamento topográfico / imagem do terreno:' }); parts.push(blocoArquivo(topo)); }
+  if (proj) { parts.push({ text: 'DOCUMENTO 2 — Projeto final desejado para o local:' }); parts.push(blocoArquivo(proj)); }
+  parts.push({ text:
+    'Analise os documentos acima e extraia os parâmetros para conceber uma contenção de encosta conforme a NBR 11682. ' +
     'Leia curvas de nível, cotas, escalas e legendas para estimar o desnível; identifique onde o projeto desejado se implanta em relação ao talude. ' +
-    'Se algo não puder ser lido com segurança, adote a estimativa mais provável e rebaixe confiancaLeitura.' +
+    'Se algo não puder ser lido com segurança, adote a estimativa mais provável e rebaixe confiancaLeitura. Responda apenas com o JSON solicitado.' +
     (descricao ? '\n\nInformações adicionais do usuário: ' + descricao : '') });
-  const r = await chamarClaude(apiKey, {
-    model: MODELO, max_tokens: 6000,
-    thinking: { type: 'adaptive' },
-    output_config: { effort: 'high', format: { type: 'json_schema', schema: SCHEMA_EXTRACAO } },
-    system: 'Você é um engenheiro geotécnico brasileiro especialista em estabilidade de encostas e nas normas ABNT NBR (11682, 6122, 5629, 16920-1/2, 6484, 9061, 6118). Responda somente com o JSON pedido.',
-    messages: [{ role: 'user', content: conteudo }]
+  const texto = await chamarGemini(apiKey, {
+    systemInstruction: { parts: [{ text: SYSTEM_GEOTECNIA + ' Responda somente com o JSON pedido.' }] },
+    contents: [{ role: 'user', parts }],
+    generationConfig: { temperature: 0.3, responseMimeType: 'application/json', responseSchema: SCHEMA_EXTRACAO }
   });
-  const texto = (r.content.find(b => b.type === 'text') || {}).text || '';
   return JSON.parse(texto);
 }
 
 async function gerarMemorialIA(apiKey, projeto, extracao, descricao) {
-  const r = await chamarClaude(apiKey, {
-    model: MODELO, max_tokens: 4000,
-    thinking: { type: 'adaptive' },
-    output_config: { effort: 'medium' },
-    system: 'Você é um engenheiro geotécnico brasileiro. Redija memoriais descritivos técnicos claros, em português do Brasil, citando as normas ABNT NBR pertinentes. Não invente números: use exclusivamente os dados fornecidos. Escreva em Markdown com títulos (##).',
-    messages: [{ role: 'user', content:
+  return chamarGemini(apiKey, {
+    systemInstruction: { parts: [{ text: SYSTEM_GEOTECNIA + ' Redija memoriais descritivos técnicos claros, em português do Brasil, citando as normas ABNT NBR pertinentes. Não invente números: use exclusivamente os dados fornecidos. Escreva em Markdown com títulos (##).' }] },
+    contents: [{ role: 'user', parts: [{ text:
       'Com base no anteprojeto calculado (JSON) e na leitura dos documentos, redija o MEMORIAL DESCRITIVO com as seções: 1) Objeto e contexto; 2) Interpretação da topografia e do projeto desejado; 3) Concepção e justificativa da solução; 4) Premissas de cálculo e atendimento à NBR 11682; 5) Riscos e condicionantes; 6) Próximos passos até o projeto executivo. Máx. ~700 palavras.\n\n' +
       'ANTEPROJETO:\n' + JSON.stringify(projeto) + '\n\n' +
       (extracao ? 'LEITURA DOS DOCUMENTOS:\n' + JSON.stringify(extracao) + '\n\n' : '') +
-      (descricao ? 'DESCRIÇÃO DO USUÁRIO:\n' + descricao : '') }]
+      (descricao ? 'DESCRIÇÃO DO USUÁRIO:\n' + descricao : '') }] }],
+    generationConfig: { temperature: 0.5 }
   });
-  return r.content.filter(b => b.type === 'text').map(b => b.text).join('\n');
 }
 
 function memorialOffline(projeto) {
@@ -1210,8 +1205,8 @@ $('#form').addEventListener('submit', async ev => {
     const fd = new FormData(ev.target);
     const apiKey = (fd.get('apiKey') || '').toString().trim();
     try {
-      if ($('#f-lembrar').checked && apiKey) localStorage.setItem('nbr_api_key', apiKey);
-      else localStorage.removeItem('nbr_api_key');
+      if ($('#f-lembrar').checked && apiKey) localStorage.setItem('nbr_gemini_key', apiKey);
+      else localStorage.removeItem('nbr_gemini_key');
     } catch (e) { /* sem armazenamento */ }
 
     const [topo, proj] = await Promise.all([lerArquivo($('#f-topo')), lerArquivo($('#f-proj'))]);

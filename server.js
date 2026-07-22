@@ -4,7 +4,7 @@
  * Fluxo:
  *   1. O usuário envia a topografia do terreno e o projeto desejado
  *      (PDF, JPEG ou PNG) + parâmetros opcionais do formulário.
- *   2. A IA (Claude) lê os documentos e extrai os parâmetros geotécnicos.
+ *   2. A IA (Google Gemini) lê os documentos e extrai os parâmetros geotécnicos.
  *   3. Os parâmetros do formulário têm prioridade sobre os extraídos pela IA.
  *   4. O motor determinístico NBR (lib/nbr.js) gera o anteprojeto.
  *   5. A IA redige o memorial descritivo; sem API key, usa-se um template.

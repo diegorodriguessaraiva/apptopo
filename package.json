@@ -1,7 +1,7 @@
 {
   "name": "contencao-encostas-nbr",
   "version": "1.0.0",
-  "description": "Gerador de projetos de contenção de encostas com base nas normas brasileiras (NBR), na topografia do terreno e no projeto desejado, apoiado por análise de IA (Claude).",
+  "description": "Gerador de projetos de contenção de encostas com base nas normas brasileiras (NBR), na topografia do terreno e no projeto desejado, apoiado por análise de IA (Google Gemini).",
   "main": "server.js",
   "type": "commonjs",
   "scripts": {
@@ -13,7 +13,6 @@
     "node": ">=18"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^0.68.0",
     "dotenv": "^16.4.5",
     "express": "^4.21.2",
     "multer": "^1.4.5-lts.1"
