@@ -53,7 +53,32 @@ formulário têm prioridade sobre os extraídos pela IA.
 Fatores de segurança globais conforme a **tabela da NBR 11682:2009** (FS 1,2 a 1,5
 em função dos níveis de segurança contra perda de vidas e danos materiais/ambientais).
 
-## Como executar
+## Como abrir o aplicativo
+
+> **Importante:** a página inicial do repositório no GitHub mostra este README —
+> isso é o comportamento normal do GitHub, que não executa aplicativos. Para
+> usar o app, escolha uma das opções abaixo.
+
+### Opção A — Versão web estática (sem instalar nada)
+
+A pasta [`docs/`](docs/) contém o aplicativo completo em um único arquivo
+(`docs/index.html`), que roda 100% no navegador:
+
+1. **GitHub Pages:** no repositório, acesse **Settings → Pages → Build and
+   deployment**, escolha *Deploy from a branch*, selecione a branch e a pasta
+   **`/docs`** e salve. Em ~1 minuto o app fica disponível em
+   `https://<seu-usuario>.github.io/apptopo/`.
+2. **Ou abra localmente:** baixe o repositório e dê dois cliques em
+   `docs/index.html`.
+
+Nessa versão, o motor NBR roda no próprio navegador (modo determinístico sempre
+funciona). Para a **análise por IA dos documentos**, informe sua chave da API
+Anthropic no formulário — a chave fica apenas no seu navegador e as chamadas vão
+diretamente para `api.anthropic.com`.
+
+Após alterar `web/app.html` ou `lib/nbr.js`, regenere com `npm run build:web`.
+
+### Opção B — Servidor Node completo
 
 Requisitos: Node.js ≥ 18.
 

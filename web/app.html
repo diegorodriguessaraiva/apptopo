@@ -1,0 +1,505 @@
+<title>Contenção de Encostas NBR</title>
+<style>
+  :root {
+    --bg: #f2f4f3; --card: #ffffff; --ink: #2f3b40; --ink-suave: #6b7a80;
+    --acento: #1b5e20; --acento-hover: #2e7d32; --acento-suave: #e6f0e7;
+    --terra: #6d4c41; --borda: #d6dcd8; --alerta: #b71c1c; --alerta-bg: #fbeaea;
+    --atencao: #8a5a00; --atencao-bg: #fdf3df; --ok: #2e7d32;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14181a; --card: #1d2326; --ink: #d7dee1; --ink-suave: #90a0a6;
+      --acento: #7cb87f; --acento-hover: #94c897; --acento-suave: #23312a;
+      --terra: #c8a08e; --borda: #33404a; --alerta: #ef9a9a; --alerta-bg: #3a2225;
+      --atencao: #e0b96a; --atencao-bg: #33291a; --ok: #8bc98e;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #14181a; --card: #1d2326; --ink: #d7dee1; --ink-suave: #90a0a6;
+    --acento: #7cb87f; --acento-hover: #94c897; --acento-suave: #23312a;
+    --terra: #c8a08e; --borda: #33404a; --alerta: #ef9a9a; --alerta-bg: #3a2225;
+    --atencao: #e0b96a; --atencao-bg: #33291a; --ok: #8bc98e;
+  }
+  :root[data-theme="light"] {
+    --bg: #f2f4f3; --card: #ffffff; --ink: #2f3b40; --ink-suave: #6b7a80;
+    --acento: #1b5e20; --acento-hover: #2e7d32; --acento-suave: #e6f0e7;
+    --terra: #6d4c41; --borda: #d6dcd8; --alerta: #b71c1c; --alerta-bg: #fbeaea;
+    --atencao: #8a5a00; --atencao-bg: #fdf3df; --ok: #2e7d32;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font-family: 'Segoe UI', system-ui, -apple-system, sans-serif; color: var(--ink); background: var(--bg); }
+  .topo { background: var(--acento); color: #fff; padding: 26px 22px; }
+  :root[data-theme="dark"] .topo, :root:not([data-theme="light"]) .topo { color: #fff; }
+  @media (prefers-color-scheme: dark) { .topo { background: #1e3b21; } }
+  :root[data-theme="dark"] .topo { background: #1e3b21; } :root[data-theme="light"] .topo { background: #1b5e20; }
+  .topo h1 { margin: 0 0 6px; font-size: 1.45rem; text-wrap: balance; }
+  .topo p { margin: 0; opacity: .92; font-size: .95rem; max-width: 880px; }
+  main { max-width: 1060px; margin: 22px auto 60px; padding: 0 16px; }
+  .card { background: var(--card); border: 1px solid var(--borda); border-radius: 10px; padding: 22px; margin-bottom: 18px; }
+  h2 { color: var(--acento); font-size: 1.12rem; margin-top: 0; border-bottom: 2px solid var(--acento-suave); padding-bottom: 8px; text-wrap: balance; }
+  h3 { color: var(--terra); font-size: .98rem; margin: 16px 0 6px; }
+  fieldset { border: 1px solid var(--borda); border-radius: 8px; margin: 0 0 16px; padding: 12px 16px 16px; }
+  legend { font-weight: 600; color: var(--acento); padding: 0 6px; font-size: .92rem; }
+  label { display: block; font-size: .84rem; font-weight: 600; margin: 10px 0 4px; }
+  input[type=file] { font-size: .84rem; color: var(--ink); }
+  input[type=number], input[type=text], input[type=password], select, textarea {
+    width: 100%; padding: 8px 10px; border: 1px solid var(--borda); border-radius: 6px;
+    font-size: .9rem; background: var(--card); color: var(--ink);
+  }
+  textarea { resize: vertical; min-height: 60px; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0 18px; }
+  .check { display: flex; align-items: center; gap: 8px; margin-top: 10px; font-size: .87rem; font-weight: 400; }
+  .check input { width: auto; }
+  .hint { font-size: .77rem; color: var(--ink-suave); font-weight: 400; margin-top: 2px; }
+  button.primario {
+    background: var(--acento); color: #fff; border: 0; border-radius: 8px; padding: 13px 26px;
+    font-size: 1rem; font-weight: 600; cursor: pointer; margin-top: 8px;
+  }
+  :root[data-theme="dark"] button.primario { color: #10150f; }
+  @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) button.primario { color: #10150f; } }
+  button.primario:hover { background: var(--acento-hover); }
+  button.primario:focus-visible, .acoes button:focus-visible { outline: 3px solid var(--acento-hover); outline-offset: 2px; }
+  button.primario:disabled { background: var(--ink-suave); cursor: wait; }
+  #progresso { display: none; text-align: center; padding: 28px; }
+  .spinner { width: 40px; height: 40px; border: 4px solid var(--acento-suave); border-top-color: var(--acento); border-radius: 50%; margin: 0 auto 14px; animation: g 1s linear infinite; }
+  @keyframes g { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spinner { animation: none; border-top-color: var(--acento-suave); } }
+  #resultado { display: none; }
+  .rolagem { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; font-size: .86rem; margin: 8px 0 14px; font-variant-numeric: tabular-nums; }
+  th, td { border: 1px solid var(--borda); padding: 7px 10px; text-align: left; vertical-align: top; }
+  th { background: var(--acento-suave); color: var(--acento); }
+  .badge { display: inline-block; padding: 2px 10px; border-radius: 12px; font-size: .74rem; font-weight: 700; letter-spacing: .02em; }
+  .badge.ok { background: var(--acento-suave); color: var(--ok); }
+  .badge.nao { background: var(--alerta-bg); color: var(--alerta); }
+  .badge.pende { background: var(--borda); color: var(--ink-suave); }
+  ul { margin: 6px 0; padding-left: 22px; } li { margin: 3px 0; font-size: .88rem; }
+  .aviso { background: var(--atencao-bg); border-left: 4px solid var(--atencao); color: var(--ink); padding: 12px 14px; font-size: .82rem; border-radius: 0 6px 6px 0; margin-top: 18px; }
+  .memorial { background: var(--bg); border: 1px solid var(--borda); border-radius: 8px; padding: 18px 22px; font-size: .9rem; line-height: 1.55; max-width: 75ch; }
+  .memorial h2, .memorial h3 { border: 0; margin: 14px 0 4px; }
+  .acoes { display: flex; gap: 12px; margin: 14px 0; flex-wrap: wrap; }
+  .acoes button { padding: 9px 18px; border-radius: 6px; border: 1px solid var(--acento); background: var(--card); color: var(--acento); font-weight: 600; cursor: pointer; }
+  .erro { background: var(--alerta-bg); color: var(--alerta); padding: 12px 16px; border-radius: 8px; margin-bottom: 16px; display: none; }
+  .nota-ia { font-size: .8rem; background: var(--acento-suave); color: var(--ink); padding: 10px 12px; border-radius: 6px; margin-top: 8px; }
+  @media print {
+    .topo, #form-card, .acoes, .erro, #progresso { display: none !important; }
+    body { background: #fff; color: #000; } .card { border: 0; }
+  }
+</style>
+
+<div class="topo">
+  <h1>🏔️ Contenção de Encostas NBR</h1>
+  <p>Envie a <strong>topografia do terreno</strong> e o <strong>projeto que deseja executar</strong> (PDF, JPEG ou PNG),
+     ou preencha os parâmetros manualmente. O sistema aplica as normas brasileiras (NBR 11682, 6122, 5629, 16920, 6118)
+     e retorna um <strong>anteprojeto de contenção de encostas</strong> — direto no seu navegador.</p>
+</div>
+
+<main>
+  <div class="card" id="form-card">
+    <form id="form">
+      <fieldset>
+        <legend>1 · Documentos (PDF, JPEG ou PNG — máx. 25 MB cada)</legend>
+        <div class="grid">
+          <div>
+            <label for="f-topo">Topografia do terreno
+              <div class="hint">Planta topográfica, levantamento planialtimétrico ou foto da encosta</div>
+            </label>
+            <input id="f-topo" type="file" name="topografia" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png">
+          </div>
+          <div>
+            <label for="f-proj">Projeto final desejado
+              <div class="hint">Planta de implantação, projeto arquitetônico ou croqui do que será construído</div>
+            </label>
+            <input id="f-proj" type="file" name="projeto" accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png">
+          </div>
+        </div>
+        <label for="f-desc">Descrição adicional (opcional)</label>
+        <textarea id="f-desc" name="descricao" placeholder="Ex.: encosta nos fundos do lote, casa vizinha a 3 m da crista, surgência de água no pé do talude…"></textarea>
+      </fieldset>
+
+      <fieldset>
+        <legend>2 · Análise por IA (opcional)</legend>
+        <label for="f-key">Chave da API Anthropic (Claude)
+          <div class="hint">Necessária para a IA ler os documentos e redigir o memorial. A chave fica somente no seu navegador
+          e as chamadas vão diretamente para api.anthropic.com. Sem chave, o app funciona no modo determinístico com os parâmetros abaixo.</div>
+        </label>
+        <input id="f-key" type="password" name="apiKey" placeholder="sk-ant-…" autocomplete="off">
+        <label class="check"><input type="checkbox" id="f-lembrar"> Lembrar a chave neste navegador</label>
+      </fieldset>
+
+      <fieldset>
+        <legend>3 · Parâmetros do terreno — o que você preencher tem prioridade sobre a leitura da IA</legend>
+        <div class="grid">
+          <div><label>Altura do desnível (m)</label><input type="number" step="0.1" min="0.5" max="40" name="alturaTalude_m" placeholder="IA estima"></div>
+          <div><label>Inclinação atual (°)</label><input type="number" step="1" min="0" max="60" name="inclinacaoTalude_graus" placeholder="IA estima"></div>
+          <div><label>Extensão (m)</label><input type="number" step="1" min="1" name="extensao_m" placeholder="IA estima"></div>
+          <div><label>Situação</label>
+            <select name="situacao">
+              <option value="">(deixar a IA decidir)</option>
+              <option value="corte">Talude de corte</option>
+              <option value="aterro">Talude de aterro</option>
+              <option value="natural">Encosta natural</option>
+            </select>
+          </div>
+          <div><label>Tipo de solo</label><select name="tipoSolo" id="sel-solo"><option value="">(deixar a IA estimar)</option></select></div>
+          <div><label>Uso previsto no topo</label><select name="usoPrevisto" id="sel-uso"><option value="">(deixar a IA decidir)</option></select></div>
+          <div><label>Sobrecarga adicional (kPa)</label><input type="number" step="1" min="0" name="sobrecargaAdicional_kPa" placeholder="0"></div>
+          <div><label>Profundidade do NA (m)</label><input type="number" step="0.5" min="0" name="profundidadeNA_m" placeholder="se houver água"></div>
+        </div>
+        <div class="grid">
+          <label class="check"><input type="checkbox" name="aguaPresente"> Há água no maciço (nascente, umidade, NA)</label>
+          <label class="check"><input type="checkbox" name="espacoDisponivel"> Há espaço livre para retaludar/aterrar</label>
+          <label class="check"><input type="checkbox" name="acessoRestrito"> Acesso restrito para equipamentos</label>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>4 · Níveis de segurança (NBR 11682)</legend>
+        <div class="grid">
+          <div><label>Risco a vidas humanas</label>
+            <select name="riscoVidas">
+              <option value="">(deixar a IA avaliar)</option>
+              <option value="alto">Alto — há ocupação/moradias junto ao talude</option>
+              <option value="medio">Médio</option>
+              <option value="baixo">Baixo — sem permanência de pessoas</option>
+            </select>
+          </div>
+          <div><label>Risco a danos materiais/ambientais</label>
+            <select name="riscoMateriais">
+              <option value="">(deixar a IA avaliar)</option>
+              <option value="alto">Alto</option>
+              <option value="medio">Médio</option>
+              <option value="baixo">Baixo</option>
+            </select>
+          </div>
+        </div>
+      </fieldset>
+
+      <button type="submit" class="primario" id="btn">Gerar anteprojeto de contenção</button>
+      <div class="nota-ia" id="nota-modo"></div>
+    </form>
+  </div>
+
+  <div class="erro" id="erro" role="alert"></div>
+
+  <div class="card" id="progresso">
+    <div class="spinner" aria-hidden="true"></div>
+    <strong id="progresso-txt">Gerando o anteprojeto…</strong>
+    <p class="hint">A leitura de plantas pela IA pode levar de 30 segundos a alguns minutos.</p>
+  </div>
+
+  <div id="resultado"></div>
+</main>
+
+<script>
+/*__NBR_ENGINE__*/
+</script>
+
+<script>
+(function () {
+'use strict';
+const $ = s => document.querySelector(s);
+const MODELO = 'claude-opus-4-8';
+const API_URL = 'https://api.anthropic.com/v1/messages';
+
+// ---------- opções dos selects ----------
+Object.entries(NBR.SOLOS).forEach(([chave, s]) => {
+  const op = document.createElement('option'); op.value = chave; op.textContent = s.nome;
+  $('#sel-solo').appendChild(op);
+});
+const ROTULOS_USO = { 'nenhum':'Nenhum','residencial-unifamiliar':'Residencial unifamiliar','residencial-multifamiliar':'Residencial multifamiliar','comercial':'Comercial','industrial':'Industrial','via-leve':'Via de tráfego leve','via-pesada':'Via de tráfego pesado','estacionamento':'Estacionamento','area-verde':'Área verde' };
+Object.keys(NBR.SOBRECARGA_USO).forEach(u => {
+  const op = document.createElement('option'); op.value = u; op.textContent = ROTULOS_USO[u] || u;
+  $('#sel-uso').appendChild(op);
+});
+$('#nota-modo').textContent = 'Modo determinístico sempre disponível: sem chave de IA, informe ao menos a altura do desnível. Com chave, os documentos são lidos automaticamente.';
+
+// chave lembrada (localStorage pode estar indisponível em ambientes restritos)
+try {
+  const k = localStorage.getItem('nbr_api_key');
+  if (k) { $('#f-key').value = k; $('#f-lembrar').checked = true; }
+} catch (e) { /* sem armazenamento */ }
+
+// ---------- utilidades ----------
+function esc(t) { const d = document.createElement('div'); d.textContent = t == null ? '' : String(t); return d.innerHTML; }
+function tabela(obj) {
+  return '<div class="rolagem"><table>' + Object.entries(obj).map(([k, v]) =>
+    `<tr><th style="width:42%">${esc(k)}</th><td>${esc(typeof v === 'object' ? JSON.stringify(v) : v)}</td></tr>`).join('') + '</table></div>';
+}
+function lista(arr) { return '<ul>' + (arr || []).map(i => `<li>${esc(i)}</li>`).join('') + '</ul>'; }
+function mdParaHtml(md) {
+  return esc(md)
+    .replace(/^### (.*)$/gm, '<h3>$1</h3>').replace(/^## (.*)$/gm, '<h2>$1</h2>').replace(/^# (.*)$/gm, '<h2>$1</h2>')
+    .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>').replace(/^&gt; (.*)$/gm, '<em>$1</em>')
+    .replace(/^[-*] (.*)$/gm, '<li>$1</li>').replace(/(<li>.*<\/li>\n?)+/g, m => '<ul>' + m + '</ul>')
+    .replace(/\n{2,}/g, '</p><p>').replace(/^(?!<)/, '<p>').concat('</p>');
+}
+function lerArquivo(input) {
+  const f = input.files && input.files[0];
+  if (!f) return Promise.resolve(null);
+  if (f.size > 25 * 1024 * 1024) return Promise.reject(new Error(`Arquivo "${f.name}" excede 25 MB.`));
+  const tipos = ['application/pdf', 'image/jpeg', 'image/png'];
+  const tipo = f.type === 'image/jpg' ? 'image/jpeg' : f.type;
+  if (!tipos.includes(tipo)) return Promise.reject(new Error(`Tipo não aceito (${f.type || 'desconhecido'}). Envie PDF, JPEG ou PNG.`));
+  return new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res({ nome: f.name, mediaType: tipo, base64: String(r.result).split(',')[1] });
+    r.onerror = () => rej(new Error(`Falha ao ler "${f.name}".`));
+    r.readAsDataURL(f);
+  });
+}
+
+// ---------- chamadas diretas à API da Anthropic (navegador) ----------
+async function chamarClaude(apiKey, body) {
+  let resp;
+  try {
+    resp = await fetch(API_URL, {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        'x-api-key': apiKey,
+        'anthropic-version': '2023-06-01',
+        'anthropic-dangerous-direct-browser-access': 'true'
+      },
+      body: JSON.stringify(body)
+    });
+  } catch (e) {
+    throw new Error('Não foi possível chamar a IA a partir deste ambiente (rede bloqueada). ' +
+      'Abra o app pelo GitHub Pages ou rode o servidor local, ou use o modo determinístico preenchendo os parâmetros.');
+  }
+  const dados = await resp.json();
+  if (!resp.ok) {
+    const msg = dados && dados.error && dados.error.message ? dados.error.message : `HTTP ${resp.status}`;
+    if (resp.status === 401) throw new Error('Chave da API inválida ou revogada (401). Verifique a chave.');
+    throw new Error('Erro da API da IA: ' + msg);
+  }
+  if (dados.stop_reason === 'refusal') throw new Error('A IA recusou a análise deste conteúdo.');
+  return dados;
+}
+
+const SCHEMA_EXTRACAO = {
+  type: 'object', additionalProperties: false,
+  required: ['alturaTalude_m','inclinacaoTalude_graus','extensao_m','situacao','tipoSoloProvavel','usoPrevisto','aguaPresente','espacoDisponivel','acessoRestrito','riscoVidas','riscoMateriais','confiancaLeitura','observacoesTopografia','observacoesProjeto','alertas'],
+  properties: {
+    alturaTalude_m: { type: 'number' }, inclinacaoTalude_graus: { type: 'number' }, extensao_m: { type: 'number' },
+    situacao: { type: 'string', enum: ['corte','aterro','natural'] },
+    tipoSoloProvavel: { type: 'string', enum: ['areia-fofa','areia-compacta','silte','argila-mole','argila-rija','solo-residual','aterro-compactado','aterro-lancado','rocha-alterada'] },
+    usoPrevisto: { type: 'string', enum: ['nenhum','residencial-unifamiliar','residencial-multifamiliar','comercial','industrial','via-leve','via-pesada','estacionamento','area-verde'] },
+    aguaPresente: { type: 'boolean' }, espacoDisponivel: { type: 'boolean' }, acessoRestrito: { type: 'boolean' },
+    riscoVidas: { type: 'string', enum: ['alto','medio','baixo'] }, riscoMateriais: { type: 'string', enum: ['alto','medio','baixo'] },
+    confiancaLeitura: { type: 'string', enum: ['alta','media','baixa'] },
+    observacoesTopografia: { type: 'string' }, observacoesProjeto: { type: 'string' },
+    alertas: { type: 'array', items: { type: 'string' } }
+  }
+};
+
+function blocoArquivo(a) {
+  if (a.mediaType === 'application/pdf') {
+    return { type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: a.base64 } };
+  }
+  return { type: 'image', source: { type: 'base64', media_type: a.mediaType, data: a.base64 } };
+}
+
+async function extrairParametrosIA(apiKey, topo, proj, descricao) {
+  const conteudo = [];
+  if (topo) { conteudo.push({ type: 'text', text: 'DOCUMENTO 1 — Levantamento topográfico / imagem do terreno:' }); conteudo.push(blocoArquivo(topo)); }
+  if (proj) { conteudo.push({ type: 'text', text: 'DOCUMENTO 2 — Projeto final desejado para o local:' }); conteudo.push(blocoArquivo(proj)); }
+  conteudo.push({ type: 'text', text:
+    'Analise os documentos acima como engenheiro geotécnico sênior brasileiro. Extraia os parâmetros para conceber uma contenção de encosta conforme a NBR 11682. ' +
+    'Leia curvas de nível, cotas, escalas e legendas para estimar o desnível; identifique onde o projeto desejado se implanta em relação ao talude. ' +
+    'Se algo não puder ser lido com segurança, adote a estimativa mais provável e rebaixe confiancaLeitura.' +
+    (descricao ? '\n\nInformações adicionais do usuário: ' + descricao : '') });
+  const r = await chamarClaude(apiKey, {
+    model: MODELO, max_tokens: 6000,
+    thinking: { type: 'adaptive' },
+    output_config: { effort: 'high', format: { type: 'json_schema', schema: SCHEMA_EXTRACAO } },
+    system: 'Você é um engenheiro geotécnico brasileiro especialista em estabilidade de encostas e nas normas ABNT NBR (11682, 6122, 5629, 16920-1/2, 6484, 9061, 6118). Responda somente com o JSON pedido.',
+    messages: [{ role: 'user', content: conteudo }]
+  });
+  const texto = (r.content.find(b => b.type === 'text') || {}).text || '';
+  return JSON.parse(texto);
+}
+
+async function gerarMemorialIA(apiKey, projeto, extracao, descricao) {
+  const r = await chamarClaude(apiKey, {
+    model: MODELO, max_tokens: 4000,
+    thinking: { type: 'adaptive' },
+    output_config: { effort: 'medium' },
+    system: 'Você é um engenheiro geotécnico brasileiro. Redija memoriais descritivos técnicos claros, em português do Brasil, citando as normas ABNT NBR pertinentes. Não invente números: use exclusivamente os dados fornecidos. Escreva em Markdown com títulos (##).',
+    messages: [{ role: 'user', content:
+      'Com base no anteprojeto calculado (JSON) e na leitura dos documentos, redija o MEMORIAL DESCRITIVO com as seções: 1) Objeto e contexto; 2) Interpretação da topografia e do projeto desejado; 3) Concepção e justificativa da solução; 4) Premissas de cálculo e atendimento à NBR 11682; 5) Riscos e condicionantes; 6) Próximos passos até o projeto executivo. Máx. ~700 palavras.\n\n' +
+      'ANTEPROJETO:\n' + JSON.stringify(projeto) + '\n\n' +
+      (extracao ? 'LEITURA DOS DOCUMENTOS:\n' + JSON.stringify(extracao) + '\n\n' : '') +
+      (descricao ? 'DESCRIÇÃO DO USUÁRIO:\n' + descricao : '') }]
+  });
+  return r.content.filter(b => b.type === 'text').map(b => b.text).join('\n');
+}
+
+function memorialOffline(projeto) {
+  const s = projeto.solucaoRecomendada;
+  return ['## Memorial descritivo (modo determinístico — gerado por template)','',
+    'Este anteprojeto foi elaborado a partir dos parâmetros informados no formulário, sem leitura de documentos por IA.','',
+    `**Solução recomendada:** ${s ? s.nome : 'não definida'}.`,
+    s ? `**Justificativa:** ${s.justificativa.join('; ') || 'melhor adequação à altura, situação e condicionantes informados.'}` : '',
+    '',
+    `O fator de segurança global mínimo exigido pela NBR 11682:2009 é FS ≥ ${projeto.classificacaoNBR11682['Fator de segurança global mínimo exigido (FS)']}.`,
+    `O empuxo ativo total estimado (Rankine) é de ${projeto.empuxos.empuxoTotal_kN_m} kN/m. ${projeto.empuxos.observacao}`,
+    '',
+    'As verificações de estabilidade global, capacidade de carga e ancoragens devem ser concluídas no projeto executivo, após as investigações geotécnicas listadas.',
+    '', `> ${projeto.avisoLegal}`].filter(Boolean).join('\n');
+}
+
+// ---------- renderização do relatório ----------
+function render(d) {
+  const p = d.projeto, s = p.solucaoRecomendada;
+  const verifs = p.verificacoesEstabilidade.map(v => {
+    const badge = v.atende === true ? '<span class="badge ok">ATENDE</span>'
+                : v.atende === false ? '<span class="badge nao">NÃO ATENDE — redimensionar</span>'
+                : '<span class="badge pende">VERIFICAR NO EXECUTIVO</span>';
+    return `<tr><td>${esc(v.verificacao)}</td><td>${esc(v.norma)}</td><td>${v.fsCalculado ?? '—'}</td><td>${v.fsMinimo}</td><td>${badge}${v.nota ? `<div class="hint">${esc(v.nota)}</div>` : ''}</td></tr>`;
+  }).join('');
+
+  $('#resultado').innerHTML = `
+    <div class="card">
+      <h2>📋 ${esc(p.tituloRelatorio)}</h2>
+      <p class="hint">Gerado em ${new Date(p.dataGeracao).toLocaleString('pt-BR')}
+        · Arquivos: ${esc(d.arquivos.topografia || '—')} / ${esc(d.arquivos.projeto || '—')}
+        · ${esc(d.modo)}</p>
+      <div class="acoes"><button type="button" id="btn-imprimir">🖨️ Imprimir / salvar PDF</button>
+        <button type="button" id="btn-json">⬇️ Baixar dados (JSON)</button></div>
+
+      ${d.leituraIA ? `<h3>Leitura dos documentos pela IA (confiança: ${esc(d.leituraIA.confiancaLeitura)})</h3>
+        <p style="font-size:.88rem"><strong>Topografia:</strong> ${esc(d.leituraIA.observacoesTopografia)}<br>
+        <strong>Projeto desejado:</strong> ${esc(d.leituraIA.observacoesProjeto)}</p>
+        ${(d.leituraIA.alertas || []).length ? '<h3>⚠ Alertas da IA</h3>' + lista(d.leituraIA.alertas) : ''}` : ''}
+
+      <h3>Parâmetros adotados</h3>${tabela(p.parametrosAdotados)}
+      <h3>Classificação de segurança — NBR 11682</h3>${tabela(p.classificacaoNBR11682)}
+      <h3>Empuxos (Rankine)</h3>${tabela(p.empuxos)}
+    </div>
+
+    ${s ? `<div class="card">
+      <h2>✅ Solução recomendada: ${esc(s.nome)}</h2>
+      <h3>Justificativa</h3>${lista(s.justificativa)}
+      <h3>Pré-dimensionamento — ${esc(s.dimensionamentoPreliminar.tipo)}</h3>
+      ${tabela(s.dimensionamentoPreliminar.geometria)}
+      <h3>Materiais e especificações</h3>${lista(s.dimensionamentoPreliminar.materiais)}
+      ${s.dimensionamentoPreliminar.ensaios ? `<p style="font-size:.85rem"><strong>Ensaios obrigatórios:</strong> ${esc(s.dimensionamentoPreliminar.ensaios)}</p>` : ''}
+      ${s.dimensionamentoPreliminar.drenagemReforcada ? `<p style="font-size:.85rem"><strong>${esc(s.dimensionamentoPreliminar.drenagemReforcada)}</strong></p>` : ''}
+      <h3>Normas específicas da solução</h3>${lista(s.normasEspecificas)}
+    </div>` : '<div class="card"><h2>Nenhuma solução padrão aplicável</h2>' + lista(p.notas) + '</div>'}
+
+    <div class="card">
+      <h2>🔍 Verificações de estabilidade</h2>
+      <div class="rolagem"><table><tr><th>Verificação</th><th>Norma</th><th>FS calculado</th><th>FS mínimo</th><th>Situação</th></tr>${verifs}</table></div>
+      ${p.notas.length ? '<h3>Notas do dimensionamento</h3>' + lista(p.notas) : ''}
+      ${p.solucoesAlternativas.length ? `<h3>Soluções alternativas</h3>` + p.solucoesAlternativas.map(a =>
+        `<p style="font-size:.88rem"><strong>${esc(a.nome)}</strong> (custo relativo ${esc(a.custoRelativo)})<br>${esc((a.pontosFavoraveis || []).join('; '))}</p>`).join('') : ''}
+    </div>
+
+    <div class="card">
+      <h2>💧 Drenagem (obrigatória — NBR 11682)</h2>${lista(p.drenagem)}
+      <h2>🧪 Investigações geotécnicas para o projeto executivo</h2>${lista(p.investigacoesGeotecnicas)}
+      <h2>🏗️ Etapas executivas</h2>${lista(p.etapasExecutivas)}
+      <h2>📚 Normas aplicáveis</h2>
+      <div class="rolagem"><table><tr><th>Norma</th><th>Escopo</th></tr>${p.normasAplicaveis.map(n => `<tr><td>${esc(n.norma)}</td><td>${esc(n.escopo)}</td></tr>`).join('')}</table></div>
+    </div>
+
+    <div class="card">
+      <h2>📝 Memorial descritivo</h2>
+      <div class="memorial">${mdParaHtml(d.memorial)}</div>
+      <div class="aviso"><strong>Aviso legal:</strong> ${esc(p.avisoLegal)}</div>
+    </div>`;
+  $('#resultado').style.display = 'block';
+  $('#btn-imprimir').addEventListener('click', () => window.print());
+  $('#btn-json').addEventListener('click', () => {
+    const blob = new Blob([JSON.stringify(d, null, 2)], { type: 'application/json' });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = 'anteprojeto-contencao.json'; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+  });
+  $('#resultado').scrollIntoView({ behavior: 'smooth' });
+}
+
+// ---------- fluxo principal ----------
+$('#form').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const erroEl = $('#erro');
+  erroEl.style.display = 'none'; $('#resultado').style.display = 'none';
+  $('#progresso').style.display = 'block'; $('#btn').disabled = true;
+  try {
+    const fd = new FormData(ev.target);
+    const apiKey = (fd.get('apiKey') || '').toString().trim();
+    try {
+      if ($('#f-lembrar').checked && apiKey) localStorage.setItem('nbr_api_key', apiKey);
+      else localStorage.removeItem('nbr_api_key');
+    } catch (e) { /* sem armazenamento */ }
+
+    const [topo, proj] = await Promise.all([lerArquivo($('#f-topo')), lerArquivo($('#f-proj'))]);
+    const descricao = (fd.get('descricao') || '').toString().trim() || null;
+
+    let extracao = null, modo = 'Modo determinístico (sem IA)';
+    if (apiKey && (topo || proj)) {
+      $('#progresso-txt').textContent = 'A IA está lendo os documentos…';
+      extracao = await extrairParametrosIA(apiKey, topo, proj, descricao);
+      modo = 'Documentos analisados por IA (' + MODELO + ')';
+    }
+
+    // prioridade: formulário > IA > padrão do motor
+    const v = (campo, campoIA, conv) => {
+      const f = fd.get(campo);
+      if (f !== null && f !== '') return conv ? conv(f) : f;
+      if (extracao && extracao[campoIA] != null) return extracao[campoIA];
+      return undefined;
+    };
+    const chk = nome => ev.target.elements[nome].checked ? true
+      : (extracao && typeof extracao[{aguaPresente:'aguaPresente',espacoDisponivel:'espacoDisponivel',acessoRestrito:'acessoRestrito'}[nome]] === 'boolean'
+         ? extracao[{aguaPresente:'aguaPresente',espacoDisponivel:'espacoDisponivel',acessoRestrito:'acessoRestrito'}[nome]] : false);
+
+    const parametros = {
+      alturaTalude_m: v('alturaTalude_m', 'alturaTalude_m', Number),
+      inclinacaoTalude_graus: v('inclinacaoTalude_graus', 'inclinacaoTalude_graus', Number),
+      extensao_m: v('extensao_m', 'extensao_m', Number),
+      situacao: v('situacao', 'situacao'),
+      tipoSolo: v('tipoSolo', 'tipoSoloProvavel'),
+      usoPrevisto: v('usoPrevisto', 'usoPrevisto'),
+      sobrecargaAdicional_kPa: Number(fd.get('sobrecargaAdicional_kPa')) || 0,
+      aguaPresente: chk('aguaPresente'),
+      profundidadeNA_m: fd.get('profundidadeNA_m') ? Number(fd.get('profundidadeNA_m')) : null,
+      espacoDisponivel: chk('espacoDisponivel'),
+      acessoRestrito: chk('acessoRestrito'),
+      riscoVidas: v('riscoVidas', 'riscoVidas'),
+      riscoMateriais: v('riscoMateriais', 'riscoMateriais')
+    };
+
+    if (parametros.alturaTalude_m == null && !extracao) {
+      throw new Error('Informe ao menos a altura do desnível (m) — ou forneça uma chave de IA junto com os documentos para que ela seja estimada automaticamente.');
+    }
+
+    $('#progresso-txt').textContent = 'Aplicando as NBRs e dimensionando a contenção…';
+    const projeto = NBR.gerarProjetoContencao(parametros);
+
+    let memorial;
+    if (apiKey) {
+      $('#progresso-txt').textContent = 'A IA está redigindo o memorial descritivo…';
+      try { memorial = await gerarMemorialIA(apiKey, projeto, extracao, descricao); }
+      catch (e) { memorial = memorialOffline(projeto) + '\n\n> (memorial por template: ' + e.message + ')'; }
+    } else {
+      memorial = memorialOffline(projeto);
+    }
+
+    render({
+      projeto, memorial, leituraIA: extracao, modo,
+      arquivos: { topografia: topo ? topo.nome : null, projeto: proj ? proj.nome : null }
+    });
+  } catch (e) {
+    erroEl.textContent = '❌ ' + e.message;
+    erroEl.style.display = 'block';
+    erroEl.scrollIntoView({ behavior: 'smooth' });
+  } finally {
+    $('#progresso').style.display = 'none'; $('#btn').disabled = false;
+    $('#progresso-txt').textContent = 'Gerando o anteprojeto…';
+  }
+});
+})();
+</script>
