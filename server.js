@@ -30,7 +30,7 @@ const TIPOS_ACEITOS = ['application/pdf', 'image/jpeg', 'image/jpg', 'image/png'
 
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 25 * 1024 * 1024, files: 2 },
+  limits: { fileSize: 500 * 1024 * 1024, files: 2 },
   fileFilter: (req, file, cb) => {
     if (TIPOS_ACEITOS.includes(file.mimetype)) return cb(null, true);
     cb(new Error(`Tipo de arquivo não aceito (${file.mimetype}). Envie PDF, JPEG ou PNG.`));

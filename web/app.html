@@ -98,7 +98,7 @@
   <div class="card" id="form-card">
     <form id="form">
       <fieldset>
-        <legend>1 · Documentos (PDF, JPEG ou PNG — máx. 25 MB cada)</legend>
+        <legend>1 · Documentos (PDF, JPEG ou PNG — até 500 MB cada)</legend>
         <div class="grid">
           <div>
             <label for="f-topo">Topografia do terreno
@@ -115,6 +115,7 @@
         </div>
         <label for="f-desc">Descrição adicional (opcional)</label>
         <textarea id="f-desc" name="descricao" placeholder="Ex.: encosta nos fundos do lote, casa vizinha a 3 m da crista, surgência de água no pé do talude…"></textarea>
+        <div class="hint">Aceita arquivos grandes (até 500 MB) para o desenho sobre a planta e o modo determinístico. Observação: a <strong>leitura por IA</strong> do Gemini processa até ~20 MB por arquivo — para plantas muito pesadas, reduza a resolução da imagem se for usar a IA.</div>
       </fieldset>
 
       <fieldset>
@@ -452,7 +453,7 @@ function baixarOverlay(estado) {
 function lerArquivo(input) {
   const f = input.files && input.files[0];
   if (!f) return Promise.resolve(null);
-  if (f.size > 25 * 1024 * 1024) return Promise.reject(new Error(`Arquivo "${f.name}" excede 25 MB.`));
+  if (f.size > 500 * 1024 * 1024) return Promise.reject(new Error(`Arquivo "${f.name}" excede 500 MB.`));
   const tipos = ['application/pdf', 'image/jpeg', 'image/png'];
   const tipo = f.type === 'image/jpg' ? 'image/jpeg' : f.type;
   if (!tipos.includes(tipo)) return Promise.reject(new Error(`Tipo não aceito (${f.type || 'desconhecido'}). Envie PDF, JPEG ou PNG.`));
