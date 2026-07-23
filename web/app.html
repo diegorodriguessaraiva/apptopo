@@ -303,6 +303,152 @@ function renderExecutivo(exe, des) {
   return h;
 }
 
+// ===== Sobreposição da solução sobre a planta anexada =====================
+function anexosImagem(d) {
+  const a = d.anexos || {}, out = [];
+  if (a.topografia && a.topografia.mediaType && a.topografia.mediaType.indexOf('image/') === 0) out.push({ key: 'topografia', label: 'Topografia — ' + a.topografia.nome, data: a.topografia });
+  if (a.projeto && a.projeto.mediaType && a.projeto.mediaType.indexOf('image/') === 0) out.push({ key: 'projeto', label: 'Projeto — ' + a.projeto.nome, data: a.projeto });
+  return out;
+}
+function overlayCardHTML(d) {
+  const imgs = anexosImagem(d);
+  if (!imgs.length) {
+    const temPdf = ['topografia', 'projeto'].some(k => d.anexos && d.anexos[k] && d.anexos[k].mediaType === 'application/pdf');
+    if (temPdf) return '<div class="card"><h2>🖊️ Desenhar a solução sobre a planta anexada</h2><p class="hint">A sobreposição interativa funciona com anexos em <strong>imagem (PNG/JPEG)</strong>. Sua planta foi enviada em PDF — exporte a página como imagem e reenvie para desenhar a solução sobre ela.</p></div>';
+    return '';
+  }
+  const opts = imgs.map(i => `<option value="${i.key}">${esc(i.label)}</option>`).join('');
+  return `<div class="card">
+    <h2>🖊️ Solução desenhada sobre a sua planta</h2>
+    <p style="font-size:.9rem">Escolha o anexo e <strong>clique sobre a planta</strong> para marcar o eixo da contenção — início, vértices e fim (2 cliques = muro reto; mais cliques = eixo curvo). A solução e a drenagem são desenhadas sobre a sua planta.</p>
+    <label for="ov-fonte">Planta anexada</label>
+    <select id="ov-fonte" style="max-width:460px">${opts}</select>
+    <div class="acoes"><button type="button" id="ov-refazer">↺ Refazer eixo</button><button type="button" id="ov-baixar">⬇️ Baixar imagem (PNG)</button></div>
+    <div id="ov-wrap" style="position:relative;max-width:100%;overflow:auto;background:#0d1418;border-radius:6px"></div>
+    <p class="hint" id="ov-dica">Clique na planta para começar a marcar o eixo da contenção.</p>
+  </div>`;
+}
+
+function _len(a, b) { return Math.hypot(b[0] - a[0], b[1] - a[1]); }
+function comprimentoPolyline(pts) { let L = 0; for (let i = 1; i < pts.length; i++) L += _len(pts[i - 1], pts[i]); return L; }
+function _segAt(pts, t) {
+  const total = comprimentoPolyline(pts) || 1; let target = t * total, acc = 0;
+  for (let i = 1; i < pts.length; i++) {
+    const l = _len(pts[i - 1], pts[i]);
+    if (acc + l >= target || i === pts.length - 1) {
+      const lt = l ? (target - acc) / l : 0;
+      const dir = [(pts[i][0] - pts[i - 1][0]) / (l || 1), (pts[i][1] - pts[i - 1][1]) / (l || 1)];
+      return { a: pts[i - 1], b: pts[i], lt: Math.max(0, Math.min(1, lt)), dir };
+    }
+    acc += l;
+  }
+  return { a: pts[0], b: pts[1] || pts[0], lt: 0, dir: [1, 0] };
+}
+function pontoNaPolyline(pts, t) { const s = _segAt(pts, t); return [s.a[0] + (s.b[0] - s.a[0]) * s.lt, s.a[1] + (s.b[1] - s.a[1]) * s.lt]; }
+function normalNaPolyline(pts, t) { const s = _segAt(pts, t); return [-s.dir[1], s.dir[0]]; }
+function offsetPolyline(pts, d) {
+  return pts.map((p, i) => {
+    const seg = i < pts.length - 1 ? [pts[i + 1][0] - p[0], pts[i + 1][1] - p[1]] : [p[0] - pts[i - 1][0], p[1] - pts[i - 1][1]];
+    const L = Math.hypot(seg[0], seg[1]) || 1;
+    return [p[0] + (-seg[1] / L) * d, p[1] + (seg[0] / L) * d];
+  });
+}
+function txtSvg(x, y, s, size, cor, anchor) {
+  return `<text x="${x}" y="${y}" font-family="Segoe UI,Arial,sans-serif" font-size="${size}" fill="${cor}" text-anchor="${anchor || 'start'}" style="paint-order:stroke;stroke:#fff;stroke-width:${size / 7};stroke-linejoin:round">${esc(s)}</text>`;
+}
+function solNome(proj) { return proj.solucaoRecomendada ? proj.solucaoRecomendada.nome : 'Contenção'; }
+function calloutOverlay(W, H, S, proj, exe, corMuro, corDren) {
+  const dc = proj.dadosCalculo || {}, dims = (exe && exe.dimensoes) || {}, est = exe && exe.estrutural;
+  const linhas = [['Solução', solNome(proj)], ['Altura (H)', (dc.H || '?') + ' m']];
+  if (dims.base) linhas.push(['Largura da base', dims.base + ' m']);
+  if (dims.Lgrampo) linhas.push(['Comprimento grampos', dims.Lgrampo + ' m']);
+  if (dims.espParede) linhas.push(['Espessura da parede', dims.espParede + ' m']);
+  linhas.push(['Extensão (aprox.)', (dc.extensao_m || '?') + ' m']);
+  const det = est && est.memoria && est.memoria.find(m => m.descricao && m.descricao.indexOf('Detalhamento') === 0);
+  if (det) linhas.push(['Armadura', det.resultado.replace(/\(As.*$/, '').trim()]);
+  linhas.push(['FS mín. (NBR 11682)', String(dc.fsGlobalReq || '?')]);
+  const fs = S / 58, pad = fs * 0.9, bw = S * 0.4, x = S * 0.02, y = S * 0.02;
+  const bh = pad * 2 + fs * 1.6 + (linhas.length + 2.2) * fs * 1.35;
+  let s = `<rect x="${x}" y="${y}" width="${bw}" height="${bh}" fill="#ffffff" fill-opacity="0.92" stroke="${corMuro}" stroke-width="${S / 500}" rx="${fs * 0.4}"/>`;
+  s += txtSvg(x + pad, y + pad + fs, 'SOLUÇÃO DE CONTENÇÃO', fs * 1.02, corMuro);
+  let yy = y + pad + fs * 2.7;
+  linhas.forEach(l => { s += txtSvg(x + pad, yy, l[0] + ': ' + l[1], fs * 0.9, '#12232b'); yy += fs * 1.35; });
+  yy += fs * 0.3;
+  s += `<line x1="${x + pad}" y1="${yy - fs * 0.35}" x2="${x + pad + fs * 1.4}" y2="${yy - fs * 0.35}" stroke="${corMuro}" stroke-width="${S / 300}"/>` + txtSvg(x + pad + fs * 1.8, yy, 'eixo da contenção', fs * 0.85, '#12232b'); yy += fs * 1.35;
+  s += `<line x1="${x + pad}" y1="${yy - fs * 0.35}" x2="${x + pad + fs * 1.4}" y2="${yy - fs * 0.35}" stroke="${corDren}" stroke-width="${S / 400}" stroke-dasharray="${S / 120},${S / 170}"/>` + txtSvg(x + pad + fs * 1.8, yy, 'drenagem (canaletas / barbacãs)', fs * 0.85, '#12232b');
+  return s;
+}
+function desenharSolucaoSobrePlanta(pts, W, H, proj, exe) {
+  if (!pts.length) return '';
+  const S = Math.max(W, H), sw = S / 320, fs = S / 52, off = S / 55, dot = S / 260;
+  const corMuro = '#c0392b', corDren = '#1e6fbf', corSec = '#8e44ad';
+  let s = pts.map(p => `<circle cx="${p[0]}" cy="${p[1]}" r="${dot * 1.3}" fill="${corMuro}"/>`).join('');
+  if (pts.length < 2) return s;
+  s += `<polyline points="${pts.map(p => p[0] + ',' + p[1]).join(' ')}" fill="none" stroke="${corMuro}" stroke-width="${sw}" stroke-linejoin="round"/>`;
+  const cima = offsetPolyline(pts, off), baixo = offsetPolyline(pts, -off);
+  s += `<polyline points="${cima.map(p => p[0] + ',' + p[1]).join(' ')}" fill="none" stroke="${corDren}" stroke-width="${sw * 0.7}" stroke-dasharray="${sw * 3},${sw * 2}"/>`;
+  s += `<polyline points="${baixo.map(p => p[0] + ',' + p[1]).join(' ')}" fill="none" stroke="${corDren}" stroke-width="${sw * 0.7}" stroke-dasharray="${sw * 3},${sw * 2}"/>`;
+  const ext = (proj.dadosCalculo && proj.dadosCalculo.extensao_m) || 30;
+  const nEsc = Math.max(2, Math.ceil(ext / 25));
+  for (let i = 1; i < nEsc; i++) { const t = i / nEsc, P = pontoNaPolyline(pts, t), N = normalNaPolyline(pts, t); s += `<line x1="${P[0] + N[0] * off}" y1="${P[1] + N[1] * off}" x2="${P[0] - N[0] * off}" y2="${P[1] - N[1] * off}" stroke="${corDren}" stroke-width="${sw * 0.8}"/>`; }
+  const nB = Math.max(4, Math.ceil(ext / 3));
+  for (let i = 0; i <= nB; i++) { const P = pontoNaPolyline(pts, i / nB); s += `<circle cx="${P[0]}" cy="${P[1]}" r="${dot}" fill="${corDren}"/>`; }
+  const Pm = pontoNaPolyline(pts, 0.5), Nm = normalNaPolyline(pts, 0.5);
+  s += `<line x1="${Pm[0] + Nm[0] * off * 2}" y1="${Pm[1] + Nm[1] * off * 2}" x2="${Pm[0] - Nm[0] * off * 2}" y2="${Pm[1] - Nm[1] * off * 2}" stroke="${corSec}" stroke-width="${sw * 0.9}" stroke-dasharray="${sw * 2},${sw * 2}"/>`;
+  s += txtSvg(Pm[0] + Nm[0] * off * 2.5, Pm[1] + Nm[1] * off * 2.5, 'A', fs, corSec) + txtSvg(Pm[0] - Nm[0] * off * 2.5, Pm[1] - Nm[1] * off * 2.5, 'A', fs, corSec);
+  s += txtSvg(pts[0][0], pts[0][1] - fs * 0.7, 'EIXO — ' + solNome(proj), fs * 0.95, corMuro);
+  s += calloutOverlay(W, H, S, proj, exe, corMuro, corDren);
+  return s;
+}
+function setupOverlay(d) {
+  const imgs = anexosImagem(d); if (!imgs.length) return;
+  const wrap = $('#ov-wrap'), sel = $('#ov-fonte'); if (!wrap) return;
+  const proj = d.projeto, exe = d.executivo;
+  const estado = { pontos: [], natW: 0, natH: 0 };
+  function desenhar() {
+    const g = $('#ov-draw'); if (!g) return;
+    g.innerHTML = desenharSolucaoSobrePlanta(estado.pontos, estado.natW, estado.natH, proj, exe);
+    const dica = $('#ov-dica');
+    if (dica) dica.textContent = estado.pontos.length < 2 ? 'Continue clicando: marque o fim do eixo (e vértices intermediários, se for curvo).' : 'Eixo com ' + estado.pontos.length + ' pontos. Clique para adicionar vértices, ou use ↺ Refazer. Baixe a imagem combinada em PNG.';
+  }
+  function carregar(key) {
+    const info = imgs.find(i => i.key === key) || imgs[0];
+    const dataURL = 'data:' + info.data.mediaType + ';base64,' + info.data.base64;
+    const im = new Image();
+    im.onload = () => {
+      estado.natW = im.naturalWidth; estado.natH = im.naturalHeight; estado.pontos = [];
+      wrap.innerHTML = `<svg id="ov-svg" viewBox="0 0 ${im.naturalWidth} ${im.naturalHeight}" style="width:100%;height:auto;display:block;cursor:crosshair;touch-action:none"><image href="${dataURL}" xlink:href="${dataURL}" x="0" y="0" width="${im.naturalWidth}" height="${im.naturalHeight}"/><g id="ov-draw"></g></svg>`;
+      const svg = $('#ov-svg');
+      svg.addEventListener('click', ev => {
+        const r = svg.getBoundingClientRect();
+        estado.pontos.push([(ev.clientX - r.left) * (estado.natW / r.width), (ev.clientY - r.top) * (estado.natH / r.height)]);
+        desenhar();
+      });
+      desenhar();
+    };
+    im.onerror = () => { wrap.innerHTML = '<p class="hint" style="padding:12px">Não foi possível carregar a imagem anexada.</p>'; };
+    im.src = dataURL;
+  }
+  sel.addEventListener('change', () => carregar(sel.value));
+  const btnR = $('#ov-refazer'), btnB = $('#ov-baixar');
+  if (btnR) btnR.addEventListener('click', () => { estado.pontos = []; desenhar(); });
+  if (btnB) btnB.addEventListener('click', () => baixarOverlay(estado));
+  carregar(imgs[0].key);
+}
+function baixarOverlay(estado) {
+  const svg = $('#ov-svg'); if (!svg || !estado.natW) { alert('Carregue uma planta e marque o eixo primeiro.'); return; }
+  const xml = new XMLSerializer().serializeToString(svg);
+  const src = 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(xml)));
+  const im = new Image();
+  im.onload = () => {
+    const c = document.createElement('canvas'); c.width = estado.natW; c.height = estado.natH;
+    c.getContext('2d').drawImage(im, 0, 0, estado.natW, estado.natH);
+    c.toBlob(b => { const a = document.createElement('a'); a.href = URL.createObjectURL(b); a.download = 'solucao-sobre-planta.png'; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); });
+  };
+  im.onerror = () => alert('Não foi possível gerar a imagem combinada neste navegador. Use "Imprimir / salvar PDF".');
+  im.src = src;
+}
+
 function lerArquivo(input) {
   const f = input.files && input.files[0];
   if (!f) return Promise.resolve(null);
@@ -518,6 +664,8 @@ function render(d) {
 
     ${renderExecutivo(d.executivo, d.desenhos)}
 
+    ${overlayCardHTML(d)}
+
     <div class="card">
       <h2>📝 Memorial descritivo</h2>
       <div class="memorial">${mdParaHtml(d.memorial)}</div>
@@ -526,11 +674,13 @@ function render(d) {
   $('#resultado').style.display = 'block';
   $('#btn-imprimir').addEventListener('click', () => window.print());
   $('#btn-json').addEventListener('click', () => {
-    const blob = new Blob([JSON.stringify(d, null, 2)], { type: 'application/json' });
+    const semAnexos = Object.assign({}, d); delete semAnexos.anexos; // não incluir base64 dos arquivos
+    const blob = new Blob([JSON.stringify(semAnexos, null, 2)], { type: 'application/json' });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob); a.download = 'anteprojeto-contencao.json'; a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   });
+  try { setupOverlay(d); } catch (e) { console.error('overlay', e); }
   $('#resultado').scrollIntoView({ behavior: 'smooth' });
 }
 
@@ -605,7 +755,8 @@ $('#form').addEventListener('submit', async ev => {
 
     render({
       projeto, executivo, desenhos, memorial, leituraIA: extracao, modo,
-      arquivos: { topografia: topo ? topo.nome : null, projeto: proj ? proj.nome : null }
+      arquivos: { topografia: topo ? topo.nome : null, projeto: proj ? proj.nome : null },
+      anexos: { topografia: topo, projeto: proj }
     });
   } catch (e) {
     erroEl.textContent = '❌ ' + e.message;

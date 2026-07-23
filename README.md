@@ -26,6 +26,9 @@ O sistema então:
    etapas executivas, normas aplicáveis e **memorial descritivo** (IA). Além disso:
    - **Desenhos técnicos (SVG)**: corte cotado, planta de situação com a drenagem
      desenhada, detalhe de armação e detalhes das estruturas de drenagem;
+   - **Solução desenhada sobre a sua própria planta anexada** (imagem PNG/JPEG):
+     você clica sobre a planta para marcar o eixo da contenção e o app desenha a
+     solução, a drenagem e o corte por cima da sua planta — com download em PNG;
    - **Dimensionamento estrutural** (concreto/aço — NBR 6118) com armadura;
    - **Memória de cálculo** passo a passo (empuxos, estabilidade, estrutural);
    - **Planilha de materiais** (quantitativos) com quantidades;
