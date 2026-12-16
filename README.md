@@ -19,8 +19,10 @@ O sistema então:
    legendas para estimar altura do desnível, inclinação, extensão, indícios de solo
    e de água, posição do projeto em relação ao talude e os níveis de risco da NBR 11682;
 2. **Aplica um motor de engenharia determinístico** baseado nas NBRs — cálculo de
-   empuxos (Rankine), fatores de segurança exigidos, seleção e ranqueamento de
-   soluções, pré-dimensionamento, verificações de deslizamento/tombamento;
+   empuxos (Rankine, com coesão, água e terrapleno inclinado), fatores de segurança
+   exigidos, seleção e ranqueamento de soluções, pré-dimensionamento com ampliação
+   automática da base e verificações de deslizamento, tombamento, excentricidade,
+   tensões na base e capacidade de carga (só recomenda muros que atendem);
 3. **Retorna um projeto de contenção completo** — solução recomendada e
    alternativas, verificações de estabilidade, plano de drenagem, investigações,
    etapas executivas, normas aplicáveis e **memorial descritivo** (IA). Além disso:
@@ -99,6 +101,11 @@ diretamente para a API do Google.
 
 Após alterar `web/app.html` ou `lib/nbr.js`, regenere com `npm run build:web`.
 
+### Testes
+
+`npm test` roda os testes do motor de cálculo (`test/nbr.test.js`), com exemplos
+resolvidos à mão e a conta de cada um no comentário, para conferência técnica.
+
 ### Opção B — Servidor Node completo
 
 Requisitos: Node.js ≥ 18.
@@ -122,6 +129,7 @@ o motor NBR e o relatório continuam funcionando normalmente.
 | `topografia` | arquivo | PDF/JPEG/PNG da topografia (máx. 25 MB) |
 | `projeto` | arquivo | PDF/JPEG/PNG do projeto desejado (máx. 25 MB) |
 | `alturaTalude_m`, `inclinacaoTalude_graus`, `extensao_m` | número | opcionais — prioridade sobre a IA |
+| `inclinacaoTerrapleno_graus` | número | inclinação do terreno **atrás** da contenção após a obra (0 = plano, padrão). Não confundir com a inclinação atual da encosta |
 | `situacao` | `corte` \| `aterro` \| `natural` | opcional |
 | `tipoSolo` | chave do catálogo de solos | opcional |
 | `usoPrevisto`, `sobrecargaAdicional_kPa`, `profundidadeNA_m` | — | opcionais |

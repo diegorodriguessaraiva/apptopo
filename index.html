@@ -142,6 +142,7 @@
         <div class="grid">
           <div><label>Altura do desnível (m)</label><input type="number" step="0.1" min="0.5" max="40" name="alturaTalude_m" placeholder="IA estima"></div>
           <div><label>Inclinação atual (°)</label><input type="number" step="1" min="0" max="60" name="inclinacaoTalude_graus" placeholder="IA estima"></div>
+          <div><label title="Inclinação do terreno ATRÁS da contenção depois da obra (0 = plano). Não é a inclinação atual da encosta.">Inclinação do terreno atrás do muro (°)</label><input type="number" step="1" min="0" max="45" name="inclinacaoTerrapleno_graus" placeholder="0 = plano"></div>
           <div><label>Extensão (m)</label><input type="number" step="1" min="1" name="extensao_m" placeholder="IA estima"></div>
           <div><label>Situação</label>
             <select name="situacao">
@@ -223,16 +224,20 @@ function r2(x) { return Math.round(x * 100) / 100; }
  * @param {string} soloChave  Classe de solo (para inclinações de retaludamento)
  * @returns {object} dimensões numéricas específicas da solução
  */
-function dimensoes(chave, H, soloChave) {
+function dimensoes(chave, H, soloChave, opcoes = {}) {
+  // opcoes.base: largura da base (ou comprimento dos reforços / largura do
+  // crib wall) já ampliada pelo dimensionamento automático de lib/nbr.js.
+  const B0 = opcoes.base;
   switch (chave) {
     case 'muro-gravidade-gabiao': {
-      const base = Math.max(0.5 * H, 1.0);
+      const base = B0 || Math.max(0.5 * H, 1.0);
       return {
         H: r2(H),
         base: r2(base),
         camadas: Math.ceil(H / 1.0),
         alturaCamada: 1.0,
         recuo: 0.5,
+        larguraMinCamada: 1.0,
         embutimento: r2(Math.max(0.3, H * 0.1)),
         inclinacaoFaceGraus: 6
       };
@@ -240,13 +245,13 @@ function dimensoes(chave, H, soloChave) {
     case 'muro-gravidade-concreto': {
       return {
         H: r2(H),
-        base: r2(Math.max(0.45 * H, 0.8)),
+        base: r2(B0 || Math.max(0.45 * H, 0.8)),
         topo: r2(Math.max(0.3, 0.14 * H)),
         embutimento: r2(Math.max(0.4, H * 0.12))
       };
     }
     case 'muro-flexao': {
-      const base = Math.max(0.55 * H, 1.2);
+      const base = B0 || Math.max(0.55 * H, 1.2);
       return {
         H: r2(H),
         base: r2(base),
@@ -273,12 +278,12 @@ function dimensoes(chave, H, soloChave) {
       };
     }
     case 'cortina-atirantada': {
-      const linhas = Math.max(1, Math.round(H / 2.5));
+      const linhas = opcoes.linhas || Math.max(1, Math.round(H / 2.5));
       return {
         H: r2(H),
         espParede: r2(Math.max(0.25, H / 25)),
         linhas,
-        espV: 2.5,
+        espV: r2(H / linhas),
         espH: 2.5,
         comprimentoLivre: 3,
         bulbo: 8,
@@ -288,7 +293,7 @@ function dimensoes(chave, H, soloChave) {
     case 'solo-reforcado': {
       return {
         H: r2(H),
-        Lreforco: r2(Math.max(0.7 * H, 2.5)),
+        Lreforco: r2(B0 || Math.max(0.7 * H, 2.5)),
         espV: 0.5,
         embutimento: r2(Math.max(0.45, H * 0.1)),
         camadas: Math.ceil(H / 0.5)
@@ -308,7 +313,7 @@ function dimensoes(chave, H, soloChave) {
     case 'crib-wall-vegetado': {
       return {
         H: r2(H),
-        largura: r2(Math.max(1.0, 0.5 * H)),
+        largura: r2(B0 || Math.max(1.0, 0.5 * H)),
         inclinacaoFace: 0.35,
         embutimento: r2(Math.max(0.3, H * 0.1))
       };
@@ -365,7 +370,7 @@ const FONTES_PARAMETROS = [
   { parametro: 'Peso específico (γ) por classe de solo', valorTipico: '16–21 kN/m³', fonte: 'Valores típicos de referência: CAPUTO (2015); TERZAGHI, PECK & MESRI (1996); correlações com N-SPT (NBR 6484:2020).' },
   { parametro: 'Ângulo de atrito interno (φ) por classe de solo', valorTipico: '20–38°', fonte: 'Faixas usuais e correlações com SPT: BOWLES (1996); DAS (2014); GERSCOVICH (2016).' },
   { parametro: 'Coesão (c) por classe de solo', valorTipico: '0–40 kPa', fonte: 'Valores de referência para anteprojeto: CAPUTO (2015); TERZAGHI, PECK & MESRI (1996). Confirmar por ensaio de cisalhamento (NBR 6484 / laboratório).' },
-  { parametro: 'Coeficiente de empuxo ativo (Ka)', valorTipico: 'tan²(45°−φ/2)', fonte: 'Teoria de RANKINE — GERSCOVICH (2016); BOWLES (1996); DAS (2014).' },
+  { parametro: 'Coeficiente de empuxo ativo (Ka)', valorTipico: 'tan²(45°−φ/2); Rankine com β para terrapleno inclinado', fonte: 'Teoria de RANKINE — GERSCOVICH (2016); BOWLES (1996); DAS (2014).' },
   { parametro: 'Coeficiente de empuxo passivo (Kp)', valorTipico: 'tan²(45°+φ/2)', fonte: 'Teoria de RANKINE — GERSCOVICH (2016); DAS (2014).' },
   { parametro: 'Ângulo de atrito solo-estrutura (δ)', valorTipico: 'δ ≈ (2/3)·φ', fonte: 'Prática usual de projeto de muros: BOWLES (1996); recomendação NBR 6122:2022.' },
   { parametro: 'Fator de segurança global mínimo (FS)', valorTipico: '1,2–1,5', fonte: 'ABNT NBR 11682:2009 — tabela de níveis de segurança contra perda de vidas e danos materiais/ambientais.' },
@@ -383,11 +388,11 @@ const METODOLOGIA = {
     },
     {
       etapa: '2. Empuxos de terra (Teoria de Rankine)',
-      texto: 'O empuxo ativo é obtido pela teoria de Rankine, Ka = tan²(45°−φ/2), integrando as tensões horizontais efetivas ao longo da altura H, com acréscimo da parcela de sobrecarga (q·Ka·H) e, quando há nível d\'água, da parcela hidrostática (½·γw·hw²) sobre as tensões efetivas. A redução por coesão (2c√Ka) é considerada de forma conservadora. Referências: GERSCOVICH (2016); BOWLES (1996); DAS (2014).'
+      texto: 'O empuxo ativo é obtido pela teoria de Rankine, Ka = tan²(45°−φ/2) para terrapleno horizontal ou a expressão de Rankine para terrapleno inclinado de β (empuxo paralelo à superfície; componentes Eh = Ea·cosβ e Ev = Ea·senβ). O diagrama de tensões efetivas σ\'a = Ka·(σ\'v + q) − 2c√Ka é integrado numericamente ao longo do plano de cálculo (paramento, ou plano vertical pelo fim do talão/reforços), com tensões efetivas abaixo do nível d\'água e parcela hidrostática somada. Na zona de tração adota-se o empuxo mínimo σ\'a ≥ 0,2·σ\'v; com terrapleno inclinado a coesão é desprezada. O ponto de aplicação é o centroide do diagrama integrado. A inclinação do terrapleno é a do terreno atrás da contenção após a obra, e não a inclinação atual da encosta. Referências: GERSCOVICH (2016); BOWLES (1996); DAS (2014).'
     },
     {
       etapa: '3. Estabilidade externa dos muros',
-      texto: 'Verificam-se deslizamento na base (atrito δ ≈ 2/3·φ), tombamento em relação ao pé e capacidade de carga da fundação, conforme ABNT NBR 6122:2022 e BOWLES (1996). Fatores de segurança mínimos: deslizamento ≥ 1,5 e tombamento ≥ 2,0.'
+      texto: 'Para muros (gravidade, flexão, solo reforçado, crib wall) calculam-se os pesos de cada bloco com seus braços reais em relação ao pé, a componente vertical do empuxo e a subpressão (diagrama triangular, pé drenado). Verificam-se: deslizamento (N·tanδ + ca·B\') / Eh com δ = 2/3·φ e ca = 2/3·c, sem empuxo passivo; tombamento em torno do pé; excentricidade da resultante no núcleo central (|e| ≤ B/6); tensões na base; e capacidade de carga por Vesic/Meyerhof com base efetiva B\' = B − 2e e fatores de inclinação da carga. Fatores de segurança mínimos: deslizamento ≥ 1,5, tombamento ≥ 2,0 e capacidade de carga ≥ 3,0 (ABNT NBR 11682:2009; ABNT NBR 6122:2022; BOWLES, 1996). Se a regra prática de pré-dimensionamento não atende, a base é ampliada automaticamente até o limite prático do tipo de muro; soluções que não atendem nem assim deixam de ser recomendadas.'
     },
     {
       etapa: '4. Estabilidade global (equilíbrio limite)',
@@ -395,7 +400,7 @@ const METODOLOGIA = {
     },
     {
       etapa: '5. Dimensionamento estrutural',
-      texto: 'Os elementos de concreto (muros de flexão, cortinas, faces) são dimensionados à flexão e ao cisalhamento pela ABNT NBR 6118:2023, no estado-limite último, com as solicitações majoradas (γf) provenientes dos empuxos. Grampos e tirantes têm sua capacidade comprovada por ensaios de arrancamento/recebimento (ABNT NBR 16920-2:2021 e ABNT NBR 5629:2018).'
+      texto: 'Os elementos de concreto (muros de flexão, cortinas, faces) são dimensionados à flexão e ao cisalhamento pela ABNT NBR 6118:2023, no estado-limite último, com as solicitações majoradas (γf) provenientes dos empuxos. A haste do muro de flexão é calculada como balanço engastado na sapata; a parede da cortina atirantada, como laje contínua apoiada nos tirantes (momento ≈ p·s²/10), com verificação à punção junto às placas. O cisalhamento é verificado sem armadura transversal pela expressão VRd1 da ABNT NBR 6118:2023 (item 19.4.1). Grampos e tirantes têm sua capacidade comprovada por ensaios de arrancamento/recebimento (ABNT NBR 16920-2:2021 e ABNT NBR 5629:2018).'
     },
     {
       etapa: '6. Drenagem',
@@ -432,6 +437,7 @@ if (typeof window !== 'undefined') window.REF = __api;
 'use strict';
 
 const GRAU = Math.PI / 180;
+const GEO = (typeof require !== 'undefined') ? require('./geometria') : window.GEO;
 
 // ---------------------------------------------------------------------------
 // Base normativa
@@ -499,13 +505,21 @@ const SOBRECARGA_USO = {
 // Cálculos geotécnicos (Rankine)
 // ---------------------------------------------------------------------------
 
+const GAMMA_W = 9.81;          // peso específico da água (kN/m³)
+const K_MINIMO = 0.2;          // empuxo mínimo: σ'a ≥ 0,2·σ'v (solos coesivos — prática usual)
+
+/**
+ * Coeficiente de empuxo ativo de Rankine.
+ * Para terrapleno inclinado (β > 0) o empuxo atua PARALELO à superfície do
+ * terrapleno (inclinado de β): componente horizontal = Ka·cosβ.
+ * Rankine só é definido para β < φ: quem chama deve limitar β e avisar.
+ */
 function coefEmpuxoAtivo(phiGraus, betaGraus = 0) {
   const phi = phiGraus * GRAU;
-  const beta = Math.min(betaGraus, phiGraus - 0.1) * GRAU; // Rankine exige beta < phi
   if (betaGraus <= 0.5) {
     return Math.pow(Math.tan(Math.PI / 4 - phi / 2), 2);
   }
-  // Rankine com terrapleno inclinado
+  const beta = Math.min(betaGraus, phiGraus - 0.1) * GRAU;
   const cb = Math.cos(beta);
   const raiz = Math.sqrt(cb * cb - Math.pow(Math.cos(phi), 2));
   return cb * (cb - raiz) / (cb + raiz);
@@ -516,54 +530,81 @@ function coefEmpuxoPassivo(phiGraus) {
   return Math.pow(Math.tan(Math.PI / 4 + phi / 2), 2);
 }
 
+/** Peso específico submerso aproximado (γsat ≈ γ + 1 kN/m³). */
+function gammaSubmerso(gamma) {
+  return Math.max(gamma + 1 - GAMMA_W, 6);
+}
+
 /**
- * Empuxos sobre uma estrutura de contenção de altura H.
- * Considera solo homogêneo, sobrecarga uniforme q e, se houver nível d'água,
- * empuxo hidrostático a partir de zw (profundidade do NA abaixo do topo).
+ * Empuxo ativo sobre um plano vertical de altura H (paramento ou plano virtual
+ * pelo fim do talão), por integração numérica do diagrama de tensões:
+ *
+ *   σ'v(z) = γ·z (acima do NA) ; γ·zw + γsub·(z − zw) (abaixo do NA)
+ *   σ'a(z) = max( Ka·(σ'v + q) − 2c·√Ka ; K_MINIMO·(σ'v + q) )
+ *   u(z)   = γw·(z − zw) abaixo do NA
+ *
+ * - A coesão só é considerada com terrapleno horizontal; com β > 0 é
+ *   desprezada (a favor da segurança). A zona de tração (z < z0) não é
+ *   descontada: adota-se o empuxo mínimo, que cobre a trinca de tração.
+ * - Com β > 0 o empuxo de terra é inclinado de β: Eh = Ea·cosβ ; Ev = Ea·sinβ.
+ * - O ponto de aplicação é o centroide do diagrama efetivamente integrado,
+ *   coerente com a resultante (inclui coesão, sobrecarga e água).
  */
 function calcularEmpuxos({ H, solo, q = 0, betaGraus = 0, aguaPresente = false, zw = null }) {
-  const { gamma, phi, coesao } = solo;
-  const Ka = coefEmpuxoAtivo(phi, betaGraus);
-  const Kp = coefEmpuxoPassivo(phi);
-  const gammaSub = Math.max(gamma - 9.81, 6); // peso específico submerso aproximado
-
-  let EaSolo, EaSobrecarga, Ehidro = 0, zwEfetivo = null;
-
-  if (aguaPresente) {
-    zwEfetivo = zw == null ? H * 0.5 : Math.min(Math.max(zw, 0), H);
-    const h1 = zwEfetivo;          // trecho acima do NA
-    const h2 = H - zwEfetivo;      // trecho submerso
-    EaSolo =
-      0.5 * gamma * h1 * h1 * Ka +          // cunha acima do NA
-      gamma * h1 * h2 * Ka +                // sobrecarga do trecho superior sobre o inferior
-      0.5 * gammaSub * h2 * h2 * Ka;        // cunha submersa (tensões efetivas)
-    Ehidro = 0.5 * 9.81 * h2 * h2;          // empuxo hidrostático
-  } else {
-    EaSolo = 0.5 * gamma * H * H * Ka;
+  const { gamma, phi } = solo;
+  const avisos = [];
+  let beta = Math.max(Number(betaGraus) || 0, 0);
+  if (beta > phi - 1) {
+    avisos.push(`Inclinação do terrapleno (${beta}°) ≥ φ (${phi}°): o talude acima da contenção é instável por si só e a teoria de Rankine não se aplica. Adotado β = ${phi - 1}° apenas para estimativa — exige retaludamento acima do muro ou análise de estabilidade global.`);
+    beta = phi - 1;
   }
-  EaSobrecarga = q * H * Ka;
+  const coesao = beta <= 0.5 ? solo.coesao : 0;
+  if (beta > 0.5 && solo.coesao > 0) avisos.push('Terrapleno inclinado: coesão desprezada no empuxo (a favor da segurança).');
 
-  // Redução por coesão (2c√Ka·H), limitada para não zerar o empuxo em anteprojeto
-  const reducaoCoesao = Math.min(2 * coesao * Math.sqrt(Ka) * H, 0.5 * EaSolo);
-  const EaTotal = Math.max(EaSolo - reducaoCoesao + EaSobrecarga + Ehidro, 0.1 * EaSolo + EaSobrecarga);
+  const Ka = coefEmpuxoAtivo(phi, beta);
+  const Kp = coefEmpuxoPassivo(phi);
+  const gSub = gammaSubmerso(gamma);
+  const cosb = Math.cos(beta * GRAU), sinb = Math.sin(beta * GRAU);
+  const zwEf = aguaPresente ? (zw == null ? H * 0.5 : Math.min(Math.max(zw, 0), H)) : null;
 
-  // Ponto de aplicação aproximado (H/3 para triangular; ponderado com sobrecarga)
-  const zAplic = (EaSolo * H / 3 + EaSobrecarga * H / 2 + Ehidro * (H - (aguaPresente ? zwEfetivo : H)) / 3) /
-                 Math.max(EaSolo + EaSobrecarga + Ehidro, 1e-6);
+  const n = 400, dz = H / n;
+  let Fsolo = 0, Fq = 0, Fterra = 0, Mterra = 0, Fagua = 0, Magua = 0, z0 = 0;
+  for (let i = 0; i < n; i++) {
+    const z = (i + 0.5) * dz;
+    const sv = zwEf == null || z <= zwEf ? gamma * z : gamma * zwEf + gSub * (z - zwEf);
+    const sa = Math.max(Ka * (sv + q) - 2 * coesao * Math.sqrt(Ka), K_MINIMO * (sv + q));
+    if (Ka * (sv + q) - 2 * coesao * Math.sqrt(Ka) <= 0) z0 = z + dz / 2;
+    const u = zwEf != null && z > zwEf ? GAMMA_W * (z - zwEf) : 0;
+    Fsolo += Ka * sv * dz;
+    Fq += Ka * q * dz;
+    Fterra += sa * dz;
+    Mterra += sa * dz * (H - z);       // braço medido a partir da base
+    Fagua += u * dz;
+    Magua += u * dz * (H - z);
+  }
+  const Eh = Fterra * cosb + Fagua;
+  const Ev = Fterra * sinb;
+  const zAplic = (Mterra * cosb + Magua) / Math.max(Eh, 1e-9);
 
   return {
     Ka: +Ka.toFixed(3),
     Kp: +Kp.toFixed(3),
-    empuxoSolo_kN_m: +EaSolo.toFixed(1),
-    empuxoSobrecarga_kN_m: +EaSobrecarga.toFixed(1),
-    empuxoAgua_kN_m: +Ehidro.toFixed(1),
-    reducaoCoesao_kN_m: +reducaoCoesao.toFixed(1),
-    empuxoTotal_kN_m: +EaTotal.toFixed(1),
-    pontoAplicacao_m: +zAplic.toFixed(2),
-    profundidadeNA_m: zwEfetivo,
-    observacao: aguaPresente
+    inclinacaoTerrapleno_graus: +beta.toFixed(1),
+    empuxoSolo_kN_m: +Fsolo.toFixed(1),
+    empuxoSobrecarga_kN_m: +Fq.toFixed(1),
+    empuxoAgua_kN_m: +Fagua.toFixed(1),
+    reducaoCoesao_kN_m: +Math.max(Fsolo + Fq - Fterra, 0).toFixed(1),
+    profundidadeTrincaTracao_m: +z0.toFixed(2),
+    empuxoHorizontal_kN_m: +Eh.toFixed(1),
+    empuxoVertical_kN_m: +Ev.toFixed(1),
+    empuxoTotal_kN_m: +Eh.toFixed(1),      // = componente horizontal total (terra + água)
+    pontoAplicacao_m: +zAplic.toFixed(2),  // altura da resultante horizontal acima da base
+    profundidadeNA_m: zwEf,
+    avisos,
+    observacao: (aguaPresente
       ? 'Empuxo calculado com nível d\'água no maciço. A drenagem eficiente (obrigatória — NBR 11682) elimina a parcela hidrostática e deve ser considerada no projeto executivo.'
-      : 'Empuxo calculado sem nível d\'água (maciço drenado).'
+      : 'Empuxo calculado sem nível d\'água (maciço drenado).') +
+      (coesao > 0 ? ` Coesão considerada com empuxo mínimo σ'a ≥ ${K_MINIMO}·σ'v (cobre a trinca de tração).` : '')
   };
 }
 
@@ -698,25 +739,226 @@ function selecionarSolucoes(ctx) {
 }
 
 // ---------------------------------------------------------------------------
+// Estabilidade externa de muros (gravidade, flexão, solo reforçado, crib wall)
+// ---------------------------------------------------------------------------
+
+// Fatores de segurança mínimos para muros (NBR 11682:2009 / NBR 6122:2022).
+const FS_MURO = { deslizamento: 1.5, tombamento: 2.0, capacidadeCarga: 3.0 };
+const GAMMA_CONCRETO = 25;     // concreto armado (kN/m³)
+const GAMMA_CICLOPICO = 22;    // concreto ciclópico (kN/m³)
+const GAMMA_GABIAO = 17;       // pedra com ~30% de vazios (kN/m³)
+const GAMMA_CRIB = 18;         // peças de concreto + enchimento granular (média)
+
+const MUROS_VERIFICAVEIS = ['muro-gravidade-gabiao', 'muro-gravidade-concreto', 'muro-flexao', 'solo-reforcado', 'crib-wall-vegetado'];
+
+/** Largura (base / comprimento de reforço) que governa cada tipo de muro. */
+function larguraGovernante(chave, dims) {
+  if (chave === 'solo-reforcado') return dims.Lreforco;
+  if (chave === 'crib-wall-vegetado') return dims.largura;
+  return dims.base;
+}
+
+/**
+ * Pesos estabilizantes (kN/m) e braços (m) medidos a partir do PÉ (frente)
+ * da base, e o plano vertical onde atua o empuxo (x = B, altura Hp).
+ * O solo sobre o talão/reforços entra como peso; a sobrecarga sobre ele NÃO
+ * é contada como estabilizante (a favor da segurança).
+ */
+function blocosDoMuro(chave, dims, ctx) {
+  const { H, solo } = ctx;
+  const tb = Math.tan((ctx.betaEmpuxo || 0) * GRAU);
+  const blocos = [];
+  let B, Hp = H;
+  switch (chave) {
+    case 'muro-gravidade-gabiao': {
+      B = dims.base;
+      const n = dims.camadas, hc = dims.alturaCamada, rec = dims.recuo, wmin = Math.min(dims.larguraMinCamada || 1, B);
+      for (let i = 0; i < n; i++) {
+        const h = Math.min(hc, H - i * hc);
+        if (h <= 0) break;
+        const w = Math.max(B - rec * i, wmin);          // face em degraus, tardoz vertical em x = B
+        blocos.push({ nome: `Gabião camada ${i + 1}`, W: w * h * GAMMA_GABIAO, x: B - w / 2 });
+      }
+      break;
+    }
+    case 'muro-gravidade-concreto': {
+      B = dims.base; const t = dims.topo;
+      // Seção trapezoidal simétrica (como no desenho): centroide em B/2.
+      blocos.push({ nome: 'Concreto ciclópico', W: (B + t) / 2 * H * GAMMA_CICLOPICO, x: B / 2 });
+      // Cunha de solo sobre o tardoz inclinado (entre a face e o plano x = B).
+      const a = (B - t) / 2;
+      blocos.push({ nome: 'Solo sobre o tardoz', W: 0.5 * a * H * solo.gamma, x: B - a / 3 });
+      break;
+    }
+    case 'muro-flexao': {
+      B = dims.base;
+      const p = dims.ponta, eb = dims.espHasteBase, et = dims.espHasteTopo, es = dims.espSapata;
+      const hs = H - es, L = B - p - eb;                 // altura da haste; comprimento do talão
+      blocos.push({ nome: 'Sapata', W: B * es * GAMMA_CONCRETO, x: B / 2 });
+      blocos.push({ nome: 'Haste (parte retangular)', W: et * hs * GAMMA_CONCRETO, x: p + et / 2 });
+      blocos.push({ nome: 'Haste (mísula do tardoz)', W: 0.5 * (eb - et) * hs * GAMMA_CONCRETO, x: p + et + (eb - et) / 3 });
+      blocos.push({ nome: 'Solo sobre o talão', W: L * hs * solo.gamma, x: p + eb + L / 2 });
+      blocos.push({ nome: 'Solo junto à mísula', W: 0.5 * (eb - et) * hs * solo.gamma, x: p + et + 2 * (eb - et) / 3 });
+      if (tb > 0) blocos.push({ nome: 'Cunha do terrapleno sobre o talão', W: 0.5 * L * L * tb * solo.gamma, x: p + eb + 2 * L / 3 });
+      Hp = H + L * tb;
+      break;
+    }
+    case 'solo-reforcado': {
+      B = dims.Lreforco;
+      blocos.push({ nome: 'Maciço reforçado', W: B * H * solo.gamma, x: B / 2 });
+      if (tb > 0) blocos.push({ nome: 'Cunha do terrapleno', W: 0.5 * B * B * tb * solo.gamma, x: 2 * B / 3 });
+      Hp = H + B * tb;
+      break;
+    }
+    case 'crib-wall-vegetado': {
+      B = dims.largura;
+      // Inclinação da face para trás desprezada (a favor da segurança).
+      blocos.push({ nome: 'Crib wall (peças + enchimento)', W: B * H * GAMMA_CRIB, x: B / 2 });
+      break;
+    }
+    default:
+      return null;
+  }
+  return { B, Hp, blocos };
+}
+
+/** Capacidade de carga (Vesic / Meyerhof, sapata corrida, área efetiva B' = B − 2e). */
+function capacidadeCarga({ solo, Bef, Df, N, T, submerso }) {
+  const phi = solo.phi * GRAU, c = solo.coesao;
+  const Nq = Math.exp(Math.PI * Math.tan(phi)) * Math.pow(Math.tan(Math.PI / 4 + phi / 2), 2);
+  const Nc = (Nq - 1) / Math.tan(phi);
+  const Ng = 2 * (Nq + 1) * Math.tan(phi);
+  const alfa = Math.atan2(T, N) / GRAU;                       // inclinação da resultante (°)
+  const iq = Math.pow(1 - alfa / 90, 2), ic = iq;
+  const ig = alfa < solo.phi ? Math.pow(1 - alfa / solo.phi, 2) : 0;
+  const g = submerso ? gammaSubmerso(solo.gamma) : solo.gamma;
+  const q0 = solo.gamma * Df;
+  const qult = c * Nc * ic + q0 * Nq * iq + 0.5 * g * Bef * Ng * ig;
+  return { qult, Nc, Nq, Ng, alfa, ic, iq, ig };
+}
+
+/**
+ * Verificações de estabilidade externa de um muro com geometria `dims`:
+ * deslizamento, tombamento, excentricidade (resultante no núcleo central,
+ * |e| ≤ B/6), tensões na base e capacidade de carga (FS ≥ 3, NBR 6122).
+ * Empuxo passivo à frente desprezado (a favor da segurança).
+ */
+function analisarMuro(chave, dims, ctx) {
+  const geo = blocosDoMuro(chave, dims, ctx);
+  if (!geo) return null;
+  const { B, Hp, blocos } = geo;
+  const { solo } = ctx;
+  const emp = calcularEmpuxos({ H: Hp, solo, q: ctx.q, betaGraus: ctx.betaEmpuxo, aguaPresente: ctx.aguaPresente, zw: ctx.zw });
+
+  const W = blocos.reduce((s, b) => s + b.W, 0);
+  const MW = blocos.reduce((s, b) => s + b.W * b.x, 0);
+  const Eh = emp.empuxoHorizontal_kN_m, Ev = emp.empuxoVertical_kN_m, yE = emp.pontoAplicacao_m;
+
+  // Subpressão: diagrama triangular sob a base, γw·hw no tardoz e zero no pé
+  // (pé drenado). hw = altura do NA acima da base no plano do tardoz.
+  const hw = ctx.aguaPresente ? Math.max(Hp - (emp.profundidadeNA_m ?? Hp), 0) : 0;
+  const U = 0.5 * GAMMA_W * hw * B, xU = 2 * B / 3;
+
+  const N = W + Ev - U;                               // força normal na base
+  const Mest = MW + Ev * B;                           // momentos estabilizantes em torno do pé
+  const Mtomb = Eh * yE + U * xU;                     // momentos tombadores
+  const fsTomb = Mest / Math.max(Mtomb, 1e-9);
+
+  const xR = (Mest - Mtomb) / Math.max(N, 1e-9);      // posição da resultante a partir do pé
+  const e = B / 2 - xR;
+  const Bef = Math.max(B - 2 * Math.abs(e), 0);
+  const nucleoOk = N > 0 && Math.abs(e) <= B / 6;
+
+  let sMax, sMin;
+  if (N <= 0 || xR <= 0 || xR >= B) { sMax = Infinity; sMin = 0; }
+  else if (nucleoOk) { sMax = N / B * (1 + 6 * Math.abs(e) / B); sMin = N / B * (1 - 6 * Math.abs(e) / B); }
+  else { sMax = 2 * N / (3 * Math.min(xR, B - xR)); sMin = 0; }
+
+  const delta = (2 / 3) * solo.phi * GRAU;            // atrito base–solo δ = 2/3·φ
+  const adesao = (2 / 3) * solo.coesao;               // adesão ca = 2/3·c na área comprimida
+  const fsDesl = (Math.max(N, 0) * Math.tan(delta) + adesao * Bef) / Math.max(Eh, 1e-9);
+
+  const Df = dims.embutimento || 0;
+  const cap = capacidadeCarga({ solo, Bef, Df, N: Math.max(N, 1e-9), T: Eh, submerso: hw > 0 });
+  const fsCap = Bef > 0 && N > 0 ? cap.qult * Bef / N : 0;
+
+  const r = x => +x.toFixed(2);
+  return {
+    B: r(B), Hp: r(Hp), empuxo: emp, blocos: blocos.map(b => ({ ...b, W: r(b.W), x: r(b.x) })),
+    W: r(W), Ev: r(Ev), Eh: r(Eh), yE: r(yE), U: r(U), N: r(N),
+    Mest: r(Mest), Mtomb: r(Mtomb), xR: r(xR), e: r(e), Bef: r(Bef),
+    sigmaMax_kPa: Number.isFinite(sMax) ? r(sMax) : null, sigmaMin_kPa: r(sMin),
+    qult_kPa: r(cap.qult), inclinacaoCarga_graus: r(cap.alfa),
+    fsDesl: r(fsDesl), fsTomb: r(fsTomb), fsCap: r(fsCap), nucleoOk,
+    atende: fsDesl >= FS_MURO.deslizamento && fsTomb >= FS_MURO.tombamento && nucleoOk && fsCap >= FS_MURO.capacidadeCarga
+  };
+}
+
+/**
+ * Dimensionamento automático: amplia a base (passos de 5% de H) até que todas
+ * as verificações externas sejam atendidas, até o limite prático de cada tipo.
+ */
+const LARGURA_MAX_REL = {
+  'muro-gravidade-gabiao': 1.0, 'muro-gravidade-concreto': 1.0, 'muro-flexao': 1.2,
+  'solo-reforcado': 1.2, 'crib-wall-vegetado': 1.0
+};
+function dimensionarMuro(chave, ctx) {
+  const { H } = ctx;
+  let dims = GEO.dimensoes(chave, H, ctx.soloChave);
+  let an = analisarMuro(chave, dims, ctx);
+  const B0 = larguraGovernante(chave, dims);
+  const Bmax = Math.max(LARGURA_MAX_REL[chave] * H, B0);
+  const passo = Math.max(0.05 * H, 0.1);
+  let B = B0;
+  while (!an.atende && B + 1e-9 < Bmax) {
+    B = Math.min(B + passo, Bmax);
+    dims = GEO.dimensoes(chave, H, ctx.soloChave, { base: B });
+    an = analisarMuro(chave, dims, ctx);
+  }
+  return { dims, analise: an, ampliado: B > B0 + 1e-9, larguraInicial: B0 };
+}
+
+// ---------------------------------------------------------------------------
 // Pré-dimensionamento da solução escolhida
 // ---------------------------------------------------------------------------
 
-function preDimensionar(chave, ctx, empuxos) {
-  const { H, solo, aguaPresente } = ctx;
+const CARGA_MAX_TIRANTE_kN = 450;   // carga de trabalho máxima usual por tirante
+
+/**
+ * Cortina atirantada: tirantes distribuídos em `linhas` (espV = H/linhas,
+ * espH = 2,5 m). Carga de trabalho por tirante, admitindo que todo o empuxo
+ * horizontal é absorvido pelos tirantes (sem apoio no pé — a favor da
+ * segurança): T = Eh·espH / (linhas·cos α). Se T excede a carga máxima
+ * usual, acrescentam-se linhas (espaçamento vertical mínimo 1,5 m).
+ */
+function dimensionarCortina(ctx, empuxos) {
+  const { H } = ctx;
+  let dims = GEO.dimensoes('cortina-atirantada', H, ctx.soloChave);
+  const cosA = Math.cos(dims.inclinacaoGrausTirante * GRAU);
+  const carga = d => empuxos.empuxoHorizontal_kN_m * d.espH / (d.linhas * cosA);
+  while (carga(dims) > CARGA_MAX_TIRANTE_kN && H / (dims.linhas + 1) >= 1.5) {
+    dims = GEO.dimensoes('cortina-atirantada', H, ctx.soloChave, { linhas: dims.linhas + 1 });
+  }
+  const T = carga(dims);
+  return { dims, cargaTrabalho_kN: Math.ceil(T / 10) * 10, excedeMaximo: T > CARGA_MAX_TIRANTE_kN };
+}
+
+function preDimensionar(chave, ctx, empuxos, calc) {
+  const { H } = ctx;
+  const dm = calc && calc.dims ? calc.dims : GEO.dimensoes(chave, H, ctx.soloChave);
   const d = {};
 
   switch (chave) {
     case 'muro-gravidade-gabiao': {
-      const base = Math.max(0.5 * H, 1.0);
-      const camadas = Math.ceil(H / 1.0);
       d.tipo = 'Muro de gabiões em degraus';
       d.geometria = {
-        'Altura total (m)': +H.toFixed(2),
-        'Largura da base (m)': +base.toFixed(2),
-        'Número de camadas (caixas h=1,0 m)': camadas,
-        'Recuo por camada (m)': 0.5,
-        'Embutimento da base (m)': +Math.max(0.3, H * 0.1).toFixed(2),
-        'Inclinação da face (°) — recomendada': 6
+        'Altura total (m)': dm.H,
+        'Largura da base (m)': dm.base,
+        'Número de camadas (caixas h=1,0 m)': dm.camadas,
+        'Recuo por camada (m)': dm.recuo,
+        'Largura mínima de camada (m)': dm.larguraMinCamada,
+        'Embutimento da base (m)': dm.embutimento,
+        'Inclinação da face (°) — recomendada': dm.inclinacaoFaceGraus
       };
       d.materiais = [
         'Caixas de gabião em malha hexagonal de dupla torção, arame revestido (Zn/Al ou PVC quando agressivo)',
@@ -728,10 +970,10 @@ function preDimensionar(chave, ctx, empuxos) {
     case 'muro-gravidade-concreto': {
       d.tipo = 'Muro de gravidade em concreto ciclópico';
       d.geometria = {
-        'Altura total (m)': +H.toFixed(2),
-        'Largura da base (m)': +Math.max(0.45 * H, 0.8).toFixed(2),
-        'Largura do topo (m)': +Math.max(0.3, 0.14 * H).toFixed(2),
-        'Embutimento da base (m)': +Math.max(0.4, H * 0.12).toFixed(2)
+        'Altura total (m)': dm.H,
+        'Largura da base (m)': dm.base,
+        'Largura do topo (m)': dm.topo,
+        'Embutimento da base (m)': dm.embutimento
       };
       d.materiais = [
         'Concreto ciclópico fck ≥ 15 MPa com 30% de pedra-de-mão',
@@ -741,20 +983,18 @@ function preDimensionar(chave, ctx, empuxos) {
       break;
     }
     case 'muro-flexao': {
-      const base = Math.max(0.55 * H, 1.2);
-      const eHaste = Math.max(0.25, H / 10);
       d.tipo = 'Muro de flexão em concreto armado';
       d.geometria = {
-        'Altura total (m)': +H.toFixed(2),
-        'Largura da sapata (m)': +base.toFixed(2),
-        'Ponta (frente) da sapata (m)': +(base / 3).toFixed(2),
-        'Talão (trás) da sapata (m)': +(2 * base / 3).toFixed(2),
-        'Espessura da haste no topo (m)': 0.20,
-        'Espessura da haste na base (m)': +eHaste.toFixed(2),
-        'Espessura da sapata (m)': +Math.max(0.3, H / 10).toFixed(2),
-        'Embutimento da sapata (m)': +Math.max(0.6, H * 0.12).toFixed(2),
-        'Dente de cisalhamento (m)': H > 4 ? 0.5 : 0.3,
-        'Contrafortes': H > 6 ? 'Sim — a cada ~2,5 m (muro com contrafortes)' : 'Não necessários'
+        'Altura total (m)': dm.H,
+        'Largura da sapata (m)': dm.base,
+        'Ponta (frente) da sapata (m)': dm.ponta,
+        'Talão (trás) da sapata (m)': dm.talao,
+        'Espessura da haste no topo (m)': dm.espHasteTopo,
+        'Espessura da haste na base (m)': dm.espHasteBase,
+        'Espessura da sapata (m)': dm.espSapata,
+        'Embutimento da sapata (m)': dm.embutimento,
+        'Dente de cisalhamento (m)': dm.dente,
+        'Contrafortes': dm.contrafortes ? 'Sim — a cada ~2,5 m (muro com contrafortes)' : 'Não necessários'
       };
       d.materiais = [
         `Concreto fck ≥ 30 MPa (CAA II — NBR 6118), cobrimento 4,0 cm (face em contato com solo: 4,5 cm)`,
@@ -765,16 +1005,14 @@ function preDimensionar(chave, ctx, empuxos) {
       break;
     }
     case 'solo-grampeado': {
-      const Lg = Math.max(0.7 * H, 3);
-      const linhas = Math.ceil(H / 1.5);
       d.tipo = 'Solo grampeado (NBR 16920-2)';
       d.geometria = {
-        'Altura grampeada (m)': +H.toFixed(2),
-        'Malha de grampos (m × m)': '1,5 × 1,5 (máx. 2,0 × 2,0)',
-        'Número de linhas de grampos': linhas,
-        'Comprimento dos grampos (m)': +Lg.toFixed(1),
+        'Altura grampeada (m)': dm.H,
+        'Malha de grampos (m × m)': `${dm.malhaH} × ${dm.malhaV} (máx. 2,0 × 2,0)`,
+        'Número de linhas de grampos': dm.linhas,
+        'Comprimento dos grampos (m)': dm.Lgrampo,
         'Inclinação dos grampos (°)': '10–15 abaixo da horizontal',
-        'Diâmetro da perfuração (mm)': 100,
+        'Diâmetro da perfuração (mm)': dm.perfuracaoMM,
         'Barra de aço': 'CA-50 Ø20–25 mm, injeção de calda de cimento (bainha + 1ª fase; reinjeção se necessário)',
         'Face': 'Concreto projetado 8–10 cm com 1 tela Q-138 (2 telas se h > 10 m)'
       };
@@ -788,37 +1026,34 @@ function preDimensionar(chave, ctx, empuxos) {
       break;
     }
     case 'cortina-atirantada': {
-      const linhas = Math.max(1, Math.round(H / 2.5) - 0);
-      const cargaTrabalho = Math.min(Math.max(Math.round(empuxos.empuxoTotal_kN_m * 2.5 / (linhas * 2.5) / 50) * 50, 200), 600);
       d.tipo = 'Cortina atirantada (NBR 5629)';
       d.geometria = {
-        'Altura da cortina (m)': +H.toFixed(2),
-        'Espessura da parede de C.A. (m)': +Math.max(0.25, H / 25).toFixed(2),
-        'Linhas de tirantes': linhas,
-        'Espaçamento vertical (m)': 2.5,
-        'Espaçamento horizontal (m)': 2.5,
-        'Carga de trabalho por tirante (kN) — estimativa': cargaTrabalho,
-        'Comprimento livre mínimo (m)': 3,
-        'Comprimento do bulbo (m)': '6–10 (definir por ensaio)',
-        'Inclinação dos tirantes (°)': '15–30 abaixo da horizontal'
+        'Altura da cortina (m)': dm.H,
+        'Espessura da parede de C.A. (m)': dm.espParede,
+        'Linhas de tirantes': dm.linhas,
+        'Espaçamento vertical (m)': dm.espV,
+        'Espaçamento horizontal (m)': dm.espH,
+        'Inclinação dos tirantes (°)': dm.inclinacaoGrausTirante,
+        'Carga de trabalho por tirante (kN) — estimativa': calc ? calc.cargaTrabalho_kN : null,
+        'Comprimento livre mínimo (m)': dm.comprimentoLivre,
+        'Comprimento do bulbo (m)': '6–10 (definir por ensaio)'
       };
       d.materiais = [
         'Tirantes de cordoalhas CP-190 RB ou monobarra, protegidos contra corrosão (classe conforme vida útil — NBR 5629)',
         'Concreto fck ≥ 30 MPa (NBR 6118), execução em nichos alternados (cima para baixo)',
         'Drenos de paramento (barbacãs) + DHP quando houver água'
       ];
-      d.ensaios = 'Todos os tirantes recebem ensaio de recebimento; ensaios de qualificação em ≥ 1% — carga de ensaio ≥ 1,4× carga de trabalho (tirantes definitivos) — NBR 5629.';
+      d.ensaios = 'Todos os tirantes recebem ensaio de recebimento; ensaios de qualificação em ≥ 1% dos tirantes — cargas de ensaio conforme NBR 5629 (tirantes permanentes).';
       break;
     }
     case 'solo-reforcado': {
-      const Lr = Math.max(0.7 * H, 2.5);
       d.tipo = 'Muro de solo reforçado com geossintéticos (NBR 16920-1)';
       d.geometria = {
-        'Altura (m)': +H.toFixed(2),
-        'Comprimento dos reforços (m)': +Lr.toFixed(1),
-        'Espaçamento vertical dos reforços (m)': '0,4–0,6',
+        'Altura (m)': dm.H,
+        'Comprimento dos reforços (m)': dm.Lreforco,
+        'Espaçamento vertical dos reforços (m)': dm.espV,
         'Face': 'Blocos segmentais, painéis pré-moldados ou face envelopada vegetada',
-        'Embutimento (m)': +Math.max(0.45, H * 0.1).toFixed(2)
+        'Embutimento (m)': dm.embutimento
       };
       d.materiais = [
         'Geogrelhas com resistência de projeto definida com fatores de redução (fluência, dano de instalação, degradação) — NBR 16920-1',
@@ -828,11 +1063,10 @@ function preDimensionar(chave, ctx, empuxos) {
       break;
     }
     case 'retaludamento': {
-      const inclinacao = ctx.soloChave.startsWith('argila') ? '1V:2H' : '1V:1,5H';
       d.tipo = 'Retaludamento com banquetas e proteção superficial';
       d.geometria = {
-        'Inclinação recomendada dos taludes': inclinacao,
-        'Altura máxima por banco (m)': 5,
+        'Inclinação recomendada dos taludes': `${dm.inclV}V:${String(dm.inclH).replace('.', ',')}H (a confirmar por análise de estabilidade global)`,
+        'Altura máxima por banco (m)': dm.alturaBanco,
         'Largura das banquetas/bermas (m)': '≥ 2,0 (com canaleta)',
         'Proteção superficial': 'Hidrossemeadura / biomanta; tela argamassada apenas em trechos críticos'
       };
@@ -845,10 +1079,10 @@ function preDimensionar(chave, ctx, empuxos) {
     case 'crib-wall-vegetado': {
       d.tipo = 'Muro pré-moldado intertravado (crib wall) vegetado';
       d.geometria = {
-        'Altura (m)': +H.toFixed(2),
-        'Largura da célula (m)': +Math.max(1.0, 0.5 * H).toFixed(2),
+        'Altura (m)': dm.H,
+        'Largura da célula (m)': dm.largura,
         'Inclinação da face': '1V:0,25H a 1V:0,5H',
-        'Embutimento (m)': +Math.max(0.3, H * 0.1).toFixed(2)
+        'Embutimento (m)': dm.embutimento
       };
       d.materiais = [
         'Peças pré-moldadas de concreto fck ≥ 25 MPa',
@@ -863,82 +1097,57 @@ function preDimensionar(chave, ctx, empuxos) {
       d.materiais = [];
   }
 
-  if (aguaPresente) {
+  if (calc && calc.ampliado) {
+    d.observacaoDimensionamento = `Largura ampliada de ${calc.larguraInicial} m (regra prática) para ${larguraGovernante(chave, dm)} m para atender às verificações de estabilidade externa.`;
+  }
+  if (ctx.aguaPresente) {
     d.drenagemReforcada = 'Presença de água detectada: incluir drenos sub-horizontais profundos (DHP), dreno de tardoz contínuo e monitoramento de piezômetros.';
   }
   return d;
 }
 
 // ---------------------------------------------------------------------------
-// Verificações de estabilidade externa (muros) — Rankine simplificado
+// Verificações de estabilidade externa — formato do relatório
 // ---------------------------------------------------------------------------
 
-function verificarEstabilidadeExterna(chave, ctx, empuxos, fsGlobalReq) {
-  const { H, solo } = ctx;
+function verificarEstabilidadeExterna(chave, ctx, calc, fsGlobalReq) {
   const verif = [];
+  const an = calc && calc.analise;
 
-  const pesoAproximado = (() => {
-    switch (chave) {
-      case 'muro-gravidade-gabiao': {
-        const base = Math.max(0.5 * H, 1.0);
-        return 0.7 * base * H * 17; // ~70% da seção retangular, γ gabião ≈ 17 kN/m³ (pedra c/ vazios)
-      }
-      case 'muro-gravidade-concreto': {
-        const base = Math.max(0.45 * H, 0.8);
-        const topo = Math.max(0.3, 0.14 * H);
-        return (base + topo) / 2 * H * 23;
-      }
-      case 'muro-flexao': {
-        const base = Math.max(0.55 * H, 1.2);
-        const eH = Math.max(0.25, H / 10);
-        const eS = Math.max(0.3, H / 10);
-        const pesoConcreto = (eH * H + base * eS) * 25;
-        const pesoSoloSobreTalao = (2 * base / 3 - eH) * (H - eS) * solo.gamma; // solo sobre o talão
-        return pesoConcreto + Math.max(pesoSoloSobreTalao, 0);
-      }
-      case 'solo-reforcado': {
-        const Lr = Math.max(0.7 * H, 2.5);
-        return Lr * H * solo.gamma; // bloco reforçado atua como gravidade
-      }
-      default:
-        return null; // soluções ancoradas/grampeadas: estabilidade por outros mecanismos
-    }
-  })();
-
-  if (pesoAproximado != null) {
-    const Ea = empuxos.empuxoTotal_kN_m;
-    const zE = empuxos.pontoAplicacao_m;
-    const atritoBase = Math.tan((2 / 3) * solo.phi * GRAU); // δ = 2/3 φ (NBR 6122 prática usual)
-    const base = chave === 'muro-flexao' ? Math.max(0.55 * H, 1.2)
-               : chave === 'solo-reforcado' ? Math.max(0.7 * H, 2.5)
-               : Math.max(0.5 * H, 1.0);
-
-    const fsDesl = (pesoAproximado * atritoBase) / Ea;
-    const fsTomb = (pesoAproximado * base / 2) / (Ea * zE);
-
+  if (an) {
     verif.push({
       verificacao: 'Deslizamento da base',
       norma: 'NBR 11682 / NBR 6122',
-      fsCalculado: +fsDesl.toFixed(2),
-      fsMinimo: 1.5,
-      atende: fsDesl >= 1.5
+      fsCalculado: an.fsDesl,
+      fsMinimo: FS_MURO.deslizamento,
+      atende: an.fsDesl >= FS_MURO.deslizamento,
+      nota: `FS = (N·tan δ + ca·B') / Eh, δ = 2/3·φ, ca = 2/3·c; N = ${an.N} kN/m, Eh = ${an.Eh} kN/m. Empuxo passivo desprezado.`
     });
     verif.push({
-      verificacao: 'Tombamento',
+      verificacao: 'Tombamento (em torno do pé)',
       norma: 'NBR 11682 / NBR 6122',
-      fsCalculado: +fsTomb.toFixed(2),
-      fsMinimo: 2.0,
-      atende: fsTomb >= 2.0
+      fsCalculado: an.fsTomb,
+      fsMinimo: FS_MURO.tombamento,
+      atende: an.fsTomb >= FS_MURO.tombamento,
+      nota: `FS = ΣM estabilizantes / ΣM tombadores = ${an.Mest} / ${an.Mtomb} kN·m/m (braços reais de cada bloco${an.U > 0 ? '; inclui subpressão' : ''}).`
+    });
+    verif.push({
+      verificacao: 'Excentricidade da resultante (núcleo central)',
+      norma: 'NBR 6122:2022',
+      fsCalculado: null,
+      fsMinimo: null,
+      atende: an.nucleoOk,
+      nota: `e = ${an.e} m; limite B/6 = ${(an.B / 6).toFixed(2)} m (base inteiramente comprimida).`
     });
     verif.push({
       verificacao: 'Capacidade de carga da fundação',
       norma: 'NBR 6122:2022',
-      fsCalculado: null,
-      fsMinimo: 3.0,
-      atende: null,
-      nota: 'Verificar com tensão admissível obtida de sondagens SPT (NBR 6484) — pendente de investigação geotécnica.'
+      fsCalculado: an.fsCap,
+      fsMinimo: FS_MURO.capacidadeCarga,
+      atende: an.fsCap >= FS_MURO.capacidadeCarga,
+      nota: `Vesic/Meyerhof com base efetiva B' = ${an.Bef} m e inclinação da carga ${an.inclinacaoCarga_graus}°: q,ult = ${an.qult_kPa} kPa; σmáx = ${an.sigmaMax_kPa ?? '—'} kPa, σmín = ${an.sigmaMin_kPa} kPa. Solo de fundação admitido igual ao do maciço — confirmar por sondagens SPT (NBR 6484).`
     });
-  } else {
+  } else if (chave === 'cortina-atirantada' || chave === 'solo-grampeado') {
     verif.push({
       verificacao: chave === 'cortina-atirantada' ? 'Capacidade de ancoragem dos tirantes' : 'Arrancamento dos grampos',
       norma: chave === 'cortina-atirantada' ? 'NBR 5629:2018' : 'NBR 16920-2:2021',
@@ -963,7 +1172,9 @@ function verificarEstabilidadeExterna(chave, ctx, empuxos, fsGlobalReq) {
     fsCalculado: null,
     fsMinimo: fsGlobalReq,
     atende: null,
-    nota: 'Obrigatória — análise por equilíbrio limite com superfícies circulares e não circulares englobando a contenção.'
+    nota: chave === 'retaludamento'
+      ? 'Obrigatória — a inclinação adotada é apenas indicativa e só vale após análise por equilíbrio limite.'
+      : 'Obrigatória — análise por equilíbrio limite com superfícies circulares e não circulares englobando a contenção.'
   });
 
   return verif;
@@ -1076,6 +1287,10 @@ function gerarProjetoContencao(p) {
   const solo = SOLOS[soloChave];
   const H = Math.min(Math.max(Number(p.alturaTalude_m) || 3, 0.5), 40);
   const beta = Math.min(Math.max(Number(p.inclinacaoTalude_graus) || 0, 0), 60);
+  // Inclinação do terreno ATRÁS da contenção depois da obra (terrapleno).
+  // Não confundir com a inclinação atual da encosta: num corte contido, o
+  // terreno acima do muro normalmente fica plano (β = 0).
+  const betaTerrapleno = Math.min(Math.max(Number(p.inclinacaoTerrapleno_graus) || 0, 0), 60);
   const riscoVidas = FS_NBR11682[p.riscoVidas] ? p.riscoVidas : 'alto';
   const riscoMateriais = FS_NBR11682.alto[p.riscoMateriais] ? p.riscoMateriais : 'medio';
   const fsGlobalReq = FS_NBR11682[riscoVidas][riscoMateriais];
@@ -1085,6 +1300,7 @@ function gerarProjetoContencao(p) {
   const ctx = {
     H,
     beta,
+    betaEmpuxo: betaTerrapleno,
     solo,
     soloChave,
     q,
@@ -1096,28 +1312,55 @@ function gerarProjetoContencao(p) {
     extensao_m: Number(p.extensao_m) || 30
   };
 
-  const empuxos = calcularEmpuxos({
-    H, solo, q, betaGraus: Math.min(beta, 30), aguaPresente: ctx.aguaPresente, zw: ctx.zw
+  // Empuxo no paramento (plano vertical de altura H).
+  let empuxos = calcularEmpuxos({
+    H, solo, q, betaGraus: betaTerrapleno, aguaPresente: ctx.aguaPresente, zw: ctx.zw
   });
 
   const { candidatas, notas } = selecionarSolucoes(ctx);
+
+  // Muros: dimensiona e verifica cada candidata; quem não atende mesmo com a
+  // base ampliada até o limite prático vai para o fim da lista.
+  const calculos = {};
+  for (const c of candidatas) {
+    if (!MUROS_VERIFICAVEIS.includes(c.chave)) continue;
+    const calc = dimensionarMuro(c.chave, ctx);
+    calculos[c.chave] = calc;
+    c.atendeVerificacoes = calc.analise.atende;
+    if (!calc.analise.atende) {
+      c.motivos.push('não atende às verificações de estabilidade externa mesmo com a base ampliada ao limite prático');
+    }
+  }
+  candidatas.sort((a, b) => (a.atendeVerificacoes === false) - (b.atendeVerificacoes === false) || b.score - a.score);
+
   const principal = candidatas[0] || null;
   const alternativas = candidatas.slice(1, 3);
 
-  const dimensionamento = principal ? preDimensionar(principal.chave, ctx, empuxos) : null;
-  const verificacoes = principal ? verificarEstabilidadeExterna(principal.chave, ctx, empuxos, fsGlobalReq) : [];
+  let calcPrincipal = principal ? calculos[principal.chave] || null : null;
+  if (principal && principal.chave === 'cortina-atirantada') {
+    calcPrincipal = dimensionarCortina(ctx, empuxos);
+    if (calcPrincipal.excedeMaximo) {
+      notas.push(`Carga estimada por tirante (${calcPrincipal.cargaTrabalho_kN} kN) acima do usual mesmo com espaçamento vertical mínimo de 1,5 m: reduzir o espaçamento horizontal ou adotar tirantes de maior capacidade no projeto executivo.`);
+    }
+  }
+  if (calcPrincipal && calcPrincipal.analise) empuxos = calcPrincipal.analise.empuxo;
+  empuxos.alturaPlanoEmpuxo_m = calcPrincipal && calcPrincipal.analise ? calcPrincipal.analise.Hp : H;
+  (empuxos.avisos || []).forEach(a => notas.push(a));
+  delete empuxos.avisos;
+
+  const dimensionamento = principal ? preDimensionar(principal.chave, ctx, empuxos, calcPrincipal) : null;
+  const verificacoes = principal ? verificarEstabilidadeExterna(principal.chave, ctx, calcPrincipal, fsGlobalReq) : [];
 
   const normasAplicaveis = new Set(['NBR 11682:2009', 'NBR 8044:2018', 'NBR 6484:2020', 'NBR 6122:2022', 'NBR 9061:1985']);
   if (principal) principal.normas.forEach(n => normasAplicaveis.add(n));
 
   if (verificacoes.some(v => v.atende === false)) {
     notas.push(
-      'Uma ou mais verificações preliminares resultaram abaixo do fator de segurança mínimo com a geometria de pré-dimensionamento. ' +
+      'ATENÇÃO: nenhuma solução de muro do catálogo atendeu a todas as verificações de estabilidade externa, mesmo com a base ampliada ao limite prático. ' +
       (ctx.aguaPresente
-        ? 'Grande parte do empuxo provém da água no maciço: no projeto executivo, a drenagem profunda (DHP + dreno de tardoz) pode eliminar a parcela hidrostática e viabilizar a solução; alternativamente, '
-        : 'No projeto executivo, ') +
-      'amplie a geometria (base/embutimento), adote chave de cisalhamento' +
-      (alternativas.length ? ` ou considere a solução alternativa "${alternativas[0].nome}".` : ' ou adote solução ancorada.')
+        ? 'Grande parte do empuxo provém da água no maciço: a drenagem profunda (DHP + dreno de tardoz) pode eliminar a parcela hidrostática; alternativamente, '
+        : 'Avalie ') +
+      'chave de cisalhamento, melhoria da fundação ou solução ancorada (cortina atirantada / solo grampeado). Caso de consultoria geotécnica dedicada.'
     );
   }
 
@@ -1127,6 +1370,7 @@ function gerarProjetoContencao(p) {
     parametrosAdotados: {
       'Altura do desnível a conter (m)': H,
       'Inclinação atual do talude (°)': beta,
+      'Inclinação do terrapleno atrás da contenção (°)': empuxos.inclinacaoTerrapleno_graus,
       'Extensão aproximada (m)': ctx.extensao_m,
       'Situação': ctx.situacao === 'corte' ? 'Talude de corte' : ctx.situacao === 'aterro' ? 'Talude de aterro' : 'Encosta natural',
       'Solo predominante (adotado)': `${solo.nome} — γ=${solo.gamma} kN/m³, φ=${solo.phi}°, c=${solo.coesao} kPa (valores de referência; confirmar por ensaios)`,
@@ -1156,9 +1400,17 @@ function gerarProjetoContencao(p) {
       situacao: ctx.situacao,
       aguaPresente: ctx.aguaPresente,
       zw: ctx.zw,
+      betaTerrapleno: empuxos.inclinacaoTerrapleno_graus,
       Ka: empuxos.Ka,
       empuxoTotal_kN_m: empuxos.empuxoTotal_kN_m,
+      empuxoVertical_kN_m: empuxos.empuxoVertical_kN_m,
       pontoAplicacao_m: empuxos.pontoAplicacao_m,
+      alturaPlanoEmpuxo_m: empuxos.alturaPlanoEmpuxo_m,
+      // Geometria efetivamente verificada (fonte única para desenhos,
+      // estrutural e quantitativos) e resultados da análise do muro.
+      dimensoes: calcPrincipal ? calcPrincipal.dims : null,
+      analiseMuro: calcPrincipal && calcPrincipal.analise ? calcPrincipal.analise : null,
+      cargaTirante_kN: calcPrincipal && calcPrincipal.cargaTrabalho_kN != null ? calcPrincipal.cargaTrabalho_kN : null,
       fsGlobalReq
     },
     solucaoRecomendada: principal ? {
@@ -1194,6 +1446,11 @@ const __api = {
   calcularEmpuxos,
   coefEmpuxoAtivo,
   coefEmpuxoPassivo,
+  analisarMuro,
+  capacidadeCarga,
+  dimensionarMuro,
+  dimensionarCortina,
+  FS_MURO,
   SOLOS,
   SOBRECARGA_USO,
   FS_NBR11682,
@@ -1225,6 +1482,7 @@ if (typeof window !== 'undefined') window.NBR = __api;
 
 const GEO = (typeof require !== 'undefined') ? require('./geometria') : window.GEO;
 const REF = (typeof require !== 'undefined') ? require('./referencias') : window.REF;
+const NBR = (typeof require !== 'undefined') ? require('./nbr') : window.NBR;
 
 function r2(x) { return Math.round(x * 100) / 100; }
 function r0(x) { return Math.round(x); }
@@ -1365,56 +1623,106 @@ function escolherBarra(AsReq_cm2_m) {
 
 function estrutural(chave, dims, dc) {
   const fck = 30, fyk = 500;                 // MPa
-  const gamaf = 1.4, gamas = 1.15;
+  const gamaf = 1.4, gamas = 1.15, gamac = 1.4;
   const fyd = fyk / gamas * 1000;            // kPa (434.783 MPa → 434783 kPa)
-  const Ea = dc.empuxoTotal_kN_m;            // kN/m
-  const z = dc.pontoAplicacao_m;             // m
   const H = dc.H;                            // m
   const memoria = [];
 
+  // NBR 6118:2023, 19.4.1 — lajes sem armadura transversal:
+  // VRd1 = τRd·k·(1,2 + 40ρ1)·bw·d, τRd = 0,25·fctd, fctd = 0,7·0,3·fck^(2/3)/γc
+  const tauRd = 0.25 * (0.7 * 0.3 * Math.pow(fck, 2 / 3) / gamac) * 1000;   // kPa
+  const VRd1 = (d, As_cm2_m) => {
+    const rho1 = Math.min(As_cm2_m / 1e4 / (1.0 * d), 0.02);
+    const k = Math.max(1.6 - d, 1.0);
+    return tauRd * k * (1.2 + 40 * rho1) * 1.0 * d;                          // kN/m
+  };
+
   if (chave === 'muro-flexao' || chave === 'cortina-atirantada') {
-    const h = chave === 'muro-flexao' ? dims.espHasteBase : dims.espParede;
     const cob = 0.045;                        // cobrimento (m)
+    let h, Mk, Vk, descM, formM, descV;
+    if (chave === 'muro-flexao') {
+      // Haste em balanço engastada na sapata: empuxo sobre o tardoz da haste,
+      // altura hs = H − e_sapata (não a altura total nem o plano do talão).
+      h = dims.espHasteBase;
+      const hs = H - dims.espSapata;
+      const eH = NBR.calcularEmpuxos({ H: hs, solo: { gamma: dc.gamma, phi: dc.phi, coesao: dc.coesao }, q: dc.q, betaGraus: dc.betaTerrapleno || 0, aguaPresente: dc.aguaPresente, zw: dc.zw });
+      Vk = eH.empuxoHorizontal_kN_m;
+      Mk = Vk * eH.pontoAplicacao_m;
+      descM = 'Momento fletor característico no engaste da haste';
+      formM = `Mk = Eh,haste · z (haste com ${r2(hs)} m; Eh = ${r2(Vk)} kN/m; z = ${r2(eH.pontoAplicacao_m)} m)`;
+      descV = 'Cortante de cálculo no engaste da haste';
+    } else {
+      // Cortina: laje contínua apoiada nos tirantes (não é balanço). Pressão
+      // média p = Eh/H; vão s = maior espaçamento entre tirantes.
+      // Momento de vão/apoio ≈ p·s²/10; balanço do topo (s_v/2): p·a²/2.
+      h = dims.espParede;
+      const p = dc.empuxoTotal_kN_m / H;
+      const s = Math.max(dims.espV, dims.espH);
+      const a = dims.espV / 2;
+      Mk = Math.max(p * s * s / 10, p * a * a / 2);
+      Vk = Math.max(0.6 * p * s, p * a);
+      descM = 'Momento fletor característico (laje contínua sobre os tirantes)';
+      formM = `Mk = máx(p·s²/10 ; p·a²/2), p = Eh/H = ${r2(p)} kPa, s = ${r2(s)} m, a = ${r2(a)} m`;
+      descV = 'Cortante de cálculo junto ao apoio (tirante)';
+    }
     const d = Math.max(h - cob, 0.05);        // altura útil (m)
     const zbraco = 0.9 * d;                   // braço de alavanca aprox.
-    const Mk = Ea * z;                         // momento característico na base (kN·m/m)
     const Md = gamaf * Mk;                     // momento de cálculo
-    let As = Md / (fyd * zbraco) * 1e4;        // cm²/m
+    const As = Md / (fyd * zbraco) * 1e4;      // cm²/m
     const AsMin = 0.0015 * 100 * (h * 100);    // ρmin 0,15% (cm²/m)
     const AsFinal = Math.max(As, AsMin);
     const barra = escolherBarra(AsFinal);
-    const Vd = gamaf * Ea;                      // cortante de cálculo (kN/m)
-    const tauwd = Vd / (1.0 * d);              // kPa (bw = 1 m)
-    const tauLim = 700;                         // kPa (~0,7 MPa, ref. sem estribos fck30)
+    const Vd = gamaf * Vk;                      // cortante de cálculo (kN/m)
+    const vrd1 = VRd1(d, barra.AsFornecida);
     memoria.push(
-      { descricao: 'Momento fletor característico na base', formula: 'Mk = Ea · z', resultado: `${r2(Mk)} kN·m/m` },
+      { descricao: descM, formula: formM, resultado: `${r2(Mk)} kN·m/m` },
       { descricao: 'Momento de cálculo', formula: 'Md = γf · Mk (γf = 1,4)', resultado: `${r2(Md)} kN·m/m` },
       { descricao: 'Altura útil', formula: 'd = h − c', resultado: `${r2(d)} m (h=${h} m; c=4,5 cm)` },
       { descricao: 'Armadura de flexão necessária', formula: 'As = Md / (fyd · 0,9d)', resultado: `${r2(AsFinal)} cm²/m` },
       { descricao: 'Armadura mínima', formula: 'As,mín = 0,15% · b · h', resultado: `${r2(AsMin)} cm²/m` },
       { descricao: 'Detalhamento adotado', formula: 'bitola × espaçamento', resultado: `Ø${barra.d} mm c/ ${barra.s} cm (As,ef = ${barra.AsFornecida} cm²/m${barra.dupla ? ' — prever dupla camada' : ''})` },
-      { descricao: 'Cortante de cálculo', formula: 'Vd = γf · Ea', resultado: `${r2(Vd)} kN/m` },
-      { descricao: 'Tensão de cisalhamento', formula: 'τwd = Vd / (bw · d)', resultado: `${r2(tauwd / 1000)} MPa (limite ref. ${tauLim / 1000} MPa)` }
+      { descricao: descV, formula: 'Vd = γf · Vk', resultado: `${r2(Vd)} kN/m` },
+      { descricao: 'Resistência ao cisalhamento sem estribos', formula: 'VRd1 = τRd·k·(1,2 + 40ρ1)·bw·d (NBR 6118, 19.4.1)', resultado: `${r2(vrd1)} kN/m` }
     );
+    const verificacoes = [
+      { verificacao: 'Cisalhamento sem armadura transversal (NBR 6118, 19.4.1)', ok: Vd <= vrd1, detalhe: `Vd = ${r2(Vd)} kN/m ≤ VRd1 = ${r2(vrd1)} kN/m` }
+    ];
+
+    if (chave === 'cortina-atirantada' && dc.cargaTirante_kN) {
+      // Punção na placa de ancoragem (NBR 6118, 19.5.3.2 — contorno C' a 2d).
+      const placa = 0.30;                                  // lado da placa (m)
+      const Fsd = gamaf * dc.cargaTirante_kN * Math.cos((dims.inclinacaoGrausTirante || 20) * Math.PI / 180);
+      const u = 4 * placa + 2 * Math.PI * 2 * d;           // perímetro crítico (m)
+      const rho = Math.min(barra.AsFornecida / 1e4 / d, 0.02);
+      const kp = Math.min(1 + Math.sqrt(0.2 / d), 2);      // 1 + √(20/d[cm])
+      const tauRd1 = 0.13 * kp * Math.pow(100 * rho * fck, 1 / 3) * 1000;  // kPa
+      const tauSd = Fsd / (u * d);
+      memoria.push(
+        { descricao: 'Punção na placa do tirante', formula: 'τSd = FSd/(u·d) ≤ τRd1 = 0,13·(1+√(20/d))·(100ρ·fck)^(1/3)', resultado: `τSd = ${r2(tauSd / 1000)} MPa; τRd1 = ${r2(tauRd1 / 1000)} MPa (placa ${placa} m)` }
+      );
+      verificacoes.push({ verificacao: 'Punção junto à placa de ancoragem (NBR 6118, 19.5.3.2)', ok: tauSd <= tauRd1, detalhe: `τSd ${r2(tauSd / 1000)} MPa ≤ τRd1 ${r2(tauRd1 / 1000)} MPa${tauSd > tauRd1 ? ' — prever armadura de punção ou placa maior' : ''}` });
+    }
+
     return {
       aplicavel: true,
       resumo: `Elemento em concreto armado fck ${fck} MPa, aço CA-${fyk/10}. Armadura principal (tardoz): Ø${barra.d} mm c/ ${barra.s} cm (As = ${r2(AsFinal)} cm²/m). Cobrimento 4,5 cm (CAA II–III, face em contato com solo).`,
       armadura: [
-        `Armadura vertical principal (tração no tardoz): Ø${barra.d} mm c/ ${barra.s} cm — As = ${r2(AsFinal)} cm²/m`,
+        chave === 'muro-flexao'
+          ? `Armadura vertical principal (tração no tardoz): Ø${barra.d} mm c/ ${barra.s} cm — As = ${r2(AsFinal)} cm²/m`
+          : `Armadura principal nas duas direções, nas faces junto aos tirantes (momento negativo) e entre eles (positivo): Ø${barra.d} mm c/ ${barra.s} cm — As = ${r2(AsFinal)} cm²/m`,
         `Armadura de distribuição/horizontal: Ø10 mm c/ 20 cm (≥ 0,10% conforme NBR 6118)`,
         `Armadura de pele e faces: conforme NBR 6118:2023, itens de armadura mínima e fissuração`,
         chave === 'muro-flexao'
           ? `Sapata: armadura inferior no talão e superior na ponta, Ø${barra.d} mm c/ ${barra.s} cm (verificar reação do solo)`
-          : `Cortina executada em nichos; ancoragem dos tirantes com placa/bloco de reação dimensionado à punção`
+          : `Cortina executada em nichos; ancoragem dos tirantes com placa/bloco de reação verificado à punção`
       ],
-      verificacoes: [
-        { verificacao: 'Cisalhamento na base da haste/parede', ok: (Vd / (1.0 * d)) <= tauLim, detalhe: `τwd = ${r2((Vd/(1.0*d))/1000)} MPa` }
-      ],
+      verificacoes,
       memoria
     };
   }
 
   if (chave === 'solo-grampeado') {
+    const Ea = dc.empuxoTotal_kN_m;
     const Ttrab = Ea * dims.malhaH * dims.malhaV / H;   // força de tração por grampo (kN) aprox.
     const Td = gamaf * Ttrab;
     const AsBarra = 3.14;                                 // cm² (Ø20)
@@ -1475,17 +1783,28 @@ function memoriaCalculo(projeto, est) {
   secoes.push({
     secao: '2. Empuxo de terra (Teoria de Rankine)',
     linhas: [
-      { descricao: 'Coeficiente de empuxo ativo', formula: 'Ka = tan²(45° − φ/2)', resultado: `${dc.Ka}` },
-      { descricao: 'Empuxo ativo total (por metro)', formula: 'Ea = ½·γ·H²·Ka + q·H·Ka (+ parcela hidrostática)', resultado: `${dc.empuxoTotal_kN_m} kN/m` },
-      { descricao: 'Ponto de aplicação (a partir da base)', formula: '≈ H/3 (ponderado)', resultado: `${dc.pontoAplicacao_m} m` }
+      { descricao: 'Coeficiente de empuxo ativo', formula: dc.betaTerrapleno > 0 ? `Rankine com terrapleno inclinado β = ${dc.betaTerrapleno}°` : 'Ka = tan²(45° − φ/2)', resultado: `${dc.Ka}` },
+      { descricao: 'Altura do plano de cálculo do empuxo', formula: 'paramento ou plano vertical pelo fim do talão/reforços', resultado: `${dc.alturaPlanoEmpuxo_m} m` },
+      { descricao: 'Empuxo horizontal total (por metro)', formula: "∫ [máx(Ka·(σ'v+q) − 2c√Ka ; 0,2·σ'v)·cosβ + u] dz", resultado: `${dc.empuxoTotal_kN_m} kN/m` },
+      { descricao: 'Componente vertical do empuxo', formula: 'Ev = Ea·sen β', resultado: `${dc.empuxoVertical_kN_m || 0} kN/m` },
+      { descricao: 'Ponto de aplicação (a partir da base)', formula: 'centroide do diagrama integrado', resultado: `${dc.pontoAplicacao_m} m` }
     ]
   });
 
-  const vExt = projeto.verificacoesEstabilidade.filter(v => v.fsCalculado != null);
-  if (vExt.length) {
+  const an = dc.analiseMuro;
+  if (an) {
     secoes.push({
       secao: '3. Estabilidade externa',
-      linhas: vExt.map(v => ({ descricao: v.verificacao, formula: v.norma, resultado: `FS = ${v.fsCalculado} (mín. ${v.fsMinimo}) — ${v.atende ? 'OK' : 'reforçar'}` }))
+      linhas: [
+        ...an.blocos.map(b => ({ descricao: `Peso — ${b.nome}`, formula: 'W · braço (a partir do pé)', resultado: `${b.W} kN/m × ${b.x} m` })),
+        { descricao: 'Subpressão na base', formula: 'U = ½·γw·hw·B (triangular, pé drenado)', resultado: `${an.U} kN/m` },
+        { descricao: 'Força normal na base', formula: 'N = ΣW + Ev − U', resultado: `${an.N} kN/m` },
+        { descricao: 'Momentos em torno do pé', formula: 'ΣMest = ΣW·x + Ev·B ; ΣMtomb = Eh·y + U·2B/3', resultado: `${an.Mest} / ${an.Mtomb} kN·m/m` },
+        { descricao: 'Excentricidade', formula: 'e = B/2 − (ΣMest − ΣMtomb)/N ≤ B/6', resultado: `${an.e} m (B/6 = ${r2(an.B / 6)} m)` },
+        { descricao: 'Tensões na base', formula: 'σ = N/B·(1 ± 6e/B)', resultado: `σmáx = ${an.sigmaMax_kPa ?? '—'} kPa; σmín = ${an.sigmaMin_kPa} kPa` },
+        ...projeto.verificacoesEstabilidade.filter(v => v.fsCalculado != null)
+          .map(v => ({ descricao: v.verificacao, formula: v.norma, resultado: `FS = ${v.fsCalculado} (mín. ${v.fsMinimo}) — ${v.atende ? 'OK' : 'NÃO ATENDE'}` }))
+      ]
     });
   }
 
@@ -1585,7 +1904,9 @@ function orcamento(itensQuant, dc) {
 function gerarExecutivo(projeto) {
   const dc = projeto.dadosCalculo;
   if (!dc || !dc.chave) return null;
-  const dims = GEO.dimensoes(dc.chave, dc.H, dc.soloChave);
+  // Geometria efetivamente verificada no motor (base ampliada, nº de linhas
+  // de tirantes); na falta dela, a regra prática de lib/geometria.js.
+  const dims = dc.dimensoes || GEO.dimensoes(dc.chave, dc.H, dc.soloChave);
   const est = estrutural(dc.chave, dims, dc);
   const quant = quantitativos(dc.chave, dims, dc);
   const orc = orcamento(quant, dc);
@@ -1756,9 +2077,9 @@ function corte(chave, dims, dc) {
     notaOri = ['Executar sapata sobre lastro de concreto magro 5 cm.', 'Reaterro compactado em camadas de 20 cm (compactador leve junto ao muro).', 'Concretar haste após cura da sapata.'];
   } else if (chave === 'muro-gravidade-gabiao') {
     const B = dims.base, rec = dims.recuo, nc = dims.camadas, hc = dims.alturaCamada;
-    g += poly([[MX(B), MY(0)], [MX(B + 1.2), MY(0)], [MX(B + 1.2), MY(H)], [MX(B - rec * (nc - 1)), MY(H)]], 'url(#hSolo)', 'none');
+    g += poly([[MX(B), MY(0)], [MX(B + 1.2), MY(0)], [MX(B + 1.2), MY(H)], [MX(B - Math.max(B - rec * (nc - 1), Math.min(dims.larguraMinCamada || 1.0, B))), MY(H)]], 'url(#hSolo)', 'none');
     for (let i = 0; i < nc; i++) {
-      const yb = i * hc, off = rec * i, larg = B - off;
+      const larg = Math.max(B - rec * i, Math.min(dims.larguraMinCamada || 1.0, B)), yb = i * hc, off = B - larg;
       g += rect(MX(off), MY(yb + hc), larg * escala, hc * escala, '#dfe6e6', TINTA, 1.2);
       // malha
       for (let k = 0.25; k < larg; k += 0.35) g += line(MX(off + k), MY(yb), MX(off + k), MY(yb + hc), '#9aa7ab', 0.5);
@@ -2439,7 +2760,7 @@ function render(d) {
     const badge = v.atende === true ? '<span class="badge ok">ATENDE</span>'
                 : v.atende === false ? '<span class="badge nao">NÃO ATENDE — redimensionar</span>'
                 : '<span class="badge pende">VERIFICAR NO EXECUTIVO</span>';
-    return `<tr><td>${esc(v.verificacao)}</td><td>${esc(v.norma)}</td><td>${v.fsCalculado ?? '—'}</td><td>${v.fsMinimo}</td><td>${badge}${v.nota ? `<div class="hint">${esc(v.nota)}</div>` : ''}</td></tr>`;
+    return `<tr><td>${esc(v.verificacao)}</td><td>${esc(v.norma)}</td><td>${v.fsCalculado ?? "—"}</td><td>${v.fsMinimo ?? "—"}</td><td>${badge}${v.nota ? `<div class="hint">${esc(v.nota)}</div>` : ''}</td></tr>`;
   }).join('');
 
   $('#resultado').innerHTML = `
@@ -2548,6 +2869,7 @@ $('#form').addEventListener('submit', async ev => {
     const parametros = {
       alturaTalude_m: v('alturaTalude_m', 'alturaTalude_m', Number),
       inclinacaoTalude_graus: v('inclinacaoTalude_graus', 'inclinacaoTalude_graus', Number),
+      inclinacaoTerrapleno_graus: Number(fd.get('inclinacaoTerrapleno_graus')) || 0,
       extensao_m: v('extensao_m', 'extensao_m', Number),
       situacao: v('situacao', 'situacao'),
       tipoSolo: v('tipoSolo', 'tipoSoloProvavel'),
