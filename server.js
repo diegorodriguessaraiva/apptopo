@@ -115,7 +115,13 @@ app.post(
         espacoDisponivel: form.espacoDisponivel !== undefined ? bool(form.espacoDisponivel) : extracao?.espacoDisponivel,
         acessoRestrito: form.acessoRestrito !== undefined ? bool(form.acessoRestrito) : extracao?.acessoRestrito,
         riscoVidas: val('riscoVidas', 'riscoVidas'),
-        riscoMateriais: val('riscoMateriais', 'riscoMateriais')
+        riscoMateriais: val('riscoMateriais', 'riscoMateriais'),
+        // Sondagem (JSON) e modo Canadá — ver README (API).
+        camadas: (() => { try { return form.camadas ? JSON.parse(form.camadas) : []; } catch (e) { return []; } })(),
+        jurisdicao: form.jurisdicao || 'BR',
+        fsAlvo: form.fsAlvo, usoSoloOntario: form.usoSoloOntario,
+        distanciaRioPe_m: form.distanciaRioPe_m, larguraLeito_m: form.larguraLeito_m, erosaoPeManual_m: form.erosaoPeManual_m,
+        erosaoAtiva: bool(form.erosaoAtiva), inclinacaoProposta_graus: form.inclinacaoProposta_graus, pga_g: form.pga_g
       };
 
       // ---- Etapa 3: motor determinístico NBR + projeto executivo ------------

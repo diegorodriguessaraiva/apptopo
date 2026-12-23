@@ -59,6 +59,21 @@ atua na **leitura dos documentos** (visão computacional com saída estruturada 
 JSON Schema) e na **redação do memorial**. Parâmetros preenchidos manualmente no
 formulário têm prioridade sobre os extraídos pela IA.
 
+## Estabilidade global e modos Canadá
+
+- **Estabilidade global** (`lib/estabilidade.js`): Bishop Simplificado com busca
+  do círculo crítico e Spencer, para a situação atual e após a obra. O
+  retaludamento é abatido até atingir o FS da NBR 11682.
+- **Sondagem**: camadas com profundidade, tipo de solo ou γ/φ/c medidos
+  (formulário, seção 5; na API, `camadas` em JSON).
+- **Modo Canadá** (`lib/canada.js`, formulário seção 6, relatório em inglês
+  para revisão de P.Eng.):
+  - *Ontario*: limite de risco de erosão em vales confinados (MNR 2001/2002):
+    erosão do pé + talude estável (3H:1V ou estudo geotécnico) = LTSTOS, + 6 m;
+  - *British Columbia*: FS estático e pseudoestático (kh = 0,5·PGA) para a
+    situação existente e proposta, com o Assurance Statement da EGBC.
+  - Sem orçamento em reais nesse modo.
+
 ## Soluções de contenção do catálogo
 
 | Solução | Norma específica | Faixa típica |
@@ -136,6 +151,10 @@ o motor NBR e o relatório continuam funcionando normalmente.
 | `aguaPresente`, `espacoDisponivel`, `acessoRestrito` | `sim`/`true` | opcionais |
 | `riscoVidas`, `riscoMateriais` | `alto` \| `medio` \| `baixo` | níveis NBR 11682 |
 | `descricao` | texto | contexto adicional para a IA |
+| `camadas` | JSON | sondagem: `[{"profundidadeBase_m":4,"tipoSolo":"silte"},{"gamma":21,"phi":33,"coesao":5}]` |
+| `jurisdicao` | `BR` \| `CA-ON` \| `CA-BC` | modo do relatório |
+| `fsAlvo`, `usoSoloOntario`, `distanciaRioPe_m`, `larguraLeito_m`, `erosaoPeManual_m`, `erosaoAtiva` | — | modo Ontário |
+| `inclinacaoProposta_graus`, `pga_g` | número | modo BC |
 
 Resposta: JSON com `leituraIA`, `projeto` (anteprojeto completo do motor NBR),
 `memorial` (Markdown) e `statusIA`.

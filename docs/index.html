@@ -186,6 +186,45 @@
         </div>
       </fieldset>
 
+      <fieldset>
+        <legend>5 · Sondagem / perfil de camadas (opcional) — tem prioridade sobre o tipo de solo</legend>
+        <p class="hint">Profundidades a partir do topo do talude. A última camada se estende para baixo. Use um tipo do catálogo ou informe γ, φ e c medidos.</p>
+        <div class="rolagem"><table id="tab-camadas"><tr><th>Base da camada (m)</th><th>Tipo de solo</th><th>γ (kN/m³)</th><th>φ (°)</th><th>c (kPa)</th><th></th></tr></table></div>
+        <button type="button" id="btn-camada">+ Adicionar camada</button>
+      </fieldset>
+
+      <fieldset>
+        <legend>6 · Jurisdição do relatório</legend>
+        <div class="grid">
+          <div><label>Jurisdição</label>
+            <select name="jurisdicao" id="sel-jur">
+              <option value="BR">Brasil — anteprojeto NBR (padrão)</option>
+              <option value="CA-ON">Canada — Ontario (MNR erosion hazard limit, English report)</option>
+              <option value="CA-BC">Canada — British Columbia (EGBC landslide assessment, English report)</option>
+            </select>
+          </div>
+          <div class="so-ca"><label>Target factor of safety</label><input type="number" step="0.05" min="1" max="2" name="fsAlvo" placeholder="1.5"></div>
+        </div>
+        <div class="grid so-on">
+          <div><label>Land use (MNR)</label>
+            <select name="usoSoloOntario">
+              <option value="C">C — Active (habitable structures)</option>
+              <option value="A">A — Passive</option>
+              <option value="B">B — Light</option>
+              <option value="D">D — Infrastructure / public use</option>
+            </select>
+          </div>
+          <div><label>Watercourse distance to slope toe (m)</label><input type="number" step="0.5" min="0" name="distanciaRioPe_m" placeholder="if within a valley"></div>
+          <div><label>Bankfull channel width (m)</label><input type="number" step="0.5" min="0" name="larguraLeito_m" placeholder="10"></div>
+          <div><label>Toe erosion allowance override (m)</label><input type="number" step="0.5" min="0" name="erosaoPeManual_m" placeholder="from MNR table"></div>
+          <label class="check"><input type="checkbox" name="erosaoAtiva"> Evidence of active toe erosion</label>
+        </div>
+        <div class="grid so-bc">
+          <div><label>Proposed slope angle (°)</label><input type="number" step="1" min="0" max="80" name="inclinacaoProposta_graus" placeholder="after grading"></div>
+          <div><label>Site PGA, 2% in 50 yr (g) — NBC 2020</label><input type="number" step="0.01" min="0" max="2" name="pga_g" placeholder="e.g. 0.45"></div>
+        </div>
+      </fieldset>
+
       <button type="submit" class="primario" id="btn">Gerar anteprojeto de contenção</button>
       <div class="nota-ia" id="nota-modo"></div>
     </form>
@@ -567,20 +606,25 @@ function fatiar(modelo, circ, nFatias = 30) {
     const alfa = Math.asin(Math.max(-1, Math.min(1, sinA)));
     const base = materialEm(modelo, xm, yb + 1e-3);
     const u = Math.max(yw - yb, 0) * GAMMA_AGUA;
-    fatias.push({ xm, b: largura, yb, yt, W, alfa, c: base.coesao, tanPhi: Math.tan(base.phi * Math.PI / 180), u });
+    fatias.push({ xm, b: largura, yb, yt, yg: (yb + yt) / 2, W, alfa, c: base.coesao, tanPhi: Math.tan(base.phi * Math.PI / 180), u });
   }
   if (fatias.length < 5 || profMax < 0.3) return null;
-  return { fatias, x1, x2, profMax };
+  return { fatias, x1, x2, profMax, circ };
 }
 
 // ---------------------------------------------------------------------------
 // Métodos de equilíbrio limite
 // ---------------------------------------------------------------------------
 
-/** Bishop Simplificado. Retorna { fs, resistente, atuante } ou null. */
-function bishop(fatias) {
+/**
+ * Bishop Simplificado. Retorna { fs, resistente, atuante } ou null.
+ * kh: coeficiente sísmico horizontal (análise pseudoestática): força kh·W
+ * aplicada no centroide de cada fatia, no sentido da ruptura (braço
+ * (yc − yg)/R em relação ao centro do círculo).
+ */
+function bishop(fatias, kh = 0, circ = null) {
   let atuante = 0;
-  for (const f of fatias) atuante += f.W * Math.sin(f.alfa);
+  for (const f of fatias) atuante += f.W * Math.sin(f.alfa) + (kh && circ ? kh * f.W * (circ.yc - f.yg) / circ.R : 0);
   if (atuante <= 1e-6) return null;
   let fs = 1.5;
   for (let it = 0; it < 100; it++) {
@@ -603,12 +647,15 @@ function bishop(fatias) {
  * Equilíbrio de forças: ΣQ = 0 → Ff(θ). Momentos (círculo): ΣQ·cos(α−θ) = 0 → Fm(θ).
  * A solução é o θ em que Ff = Fm.
  */
-function spencer(fatias, fsInicial = 1.5) {
+function spencer(fatias, fsInicial = 1.5, kh = 0) {
+  // Com kh > 0, a força sísmica kh·W é tomada na base da fatia (aproximação).
   const Q = (F, th) => {
     let sQ = 0, sM = 0;
     for (const f of fatias) {
       const l = f.b / Math.cos(f.alfa);
-      const num = f.c * l / F + (f.W * Math.cos(f.alfa) - f.u * l) * f.tanPhi / F - f.W * Math.sin(f.alfa);
+      const N0 = f.W * Math.cos(f.alfa) - kh * f.W * Math.sin(f.alfa);
+      const T0 = f.W * Math.sin(f.alfa) + kh * f.W * Math.cos(f.alfa);
+      const num = f.c * l / F + (N0 - f.u * l) * f.tanPhi / F - T0;
       const den = Math.cos(f.alfa - th) * (1 + Math.tan(f.alfa - th) * f.tanPhi / F);
       if (den < 0.02) return null;
       const q = num / den;
@@ -662,7 +709,7 @@ function avaliar(modelo, circ, opcoes) {
   const s = fatiar(modelo, circ, opcoes.nFatias);
   if (!s) return null;
   if (opcoes.profundidadeMinima && s.profMax < opcoes.profundidadeMinima) return null;
-  const r = bishop(s.fatias);
+  const r = bishop(s.fatias, opcoes.kh || 0, circ);
   if (!r || !Number.isFinite(r.fs) || r.fs <= 0) return null;
   return { ...circ, fs: r.fs, atuante: r.atuante, x1: s.x1, x2: s.x2, profMax: s.profMax, fatias: s.fatias };
 }
@@ -706,7 +753,7 @@ function buscarCirculoCritico(modelo, opcoes = {}) {
   const critico = top[0];
   let spMin = null;
   for (const c of top.slice(0, 6)) {
-    const sp = spencer(c.fatias, c.fs);
+    const sp = spencer(c.fatias, c.fs, o.kh || 0);
     if (sp && (!spMin || sp.fs < spMin.fs)) spMin = { ...sp, xc: c.xc, yc: c.yc, R: c.R };
   }
   const r2 = x => Math.round(x * 100) / 100;
@@ -823,10 +870,12 @@ function cenariosAnteprojeto({ H, solo, q, inclinacaoAtual, chave, dims, aguaPre
 function desenharCenario(c) {
   if (!c || !c.modelo || !c.circulo) return '';
   const m = c.modelo, ci = c.circulo;
-  const W = 760, Hp = 380, pad = 40;
-  const xs = [ci.xSaida - 4, ci.xEntrada + 4, ci.xc - 1, ci.xc + 1];
+  const W = 760, Hp = 300, pad = 40;
+  // Enquadra o terreno e a superfície crítica (o centro do círculo, em geral
+  // muito acima, não entra no enquadramento).
+  const xs = [ci.xSaida - 4, ci.xEntrada + 4];
   const x0 = Math.min(...xs), x1 = Math.max(...xs);
-  const ys = m.perfil.filter(p => p[0] >= x0 && p[0] <= x1).map(p => p[1]).concat([ci.yc - ci.R - 1, ci.yc + 1]);
+  const ys = m.perfil.filter(p => p[0] >= x0 && p[0] <= x1).map(p => p[1]).concat([ci.yc - ci.R - 1, interpolar(m.perfil, x0), interpolar(m.perfil, x1)]);
   const y0 = Math.min(...ys), y1 = Math.max(...ys);
   const esc = Math.min((W - 2 * pad) / (x1 - x0), (Hp - 2 * pad) / (y1 - y0));
   const X = x => pad + (x - x0) * esc, Y = y => Hp - pad - (y - y0) * esc;
@@ -842,8 +891,11 @@ function desenharCenario(c) {
     pts.push([x, ci.yc - Math.sqrt(Math.max(ci.R * ci.R - (x - ci.xc) ** 2, 0))]);
   }
   g += `<polyline points="${pts.map(p => f(X(p[0])) + ',' + f(Y(p[1]))).join(' ')}" fill="none" stroke="#c0392b" stroke-width="2.2"/>`;
-  g += `<circle cx="${f(X(ci.xc))}" cy="${f(Y(ci.yc))}" r="3" fill="#c0392b"/>`;
-  g += `<line x1="${f(X(ci.xc))}" y1="${f(Y(ci.yc))}" x2="${f(X(pts[0][0]))}" y2="${f(Y(pts[0][1]))}" stroke="#c0392b" stroke-width="0.8" stroke-dasharray="3,3"/>`;
+  if (Y(ci.yc) > 30) {
+    g += `<circle cx="${f(X(ci.xc))}" cy="${f(Y(ci.yc))}" r="3" fill="#c0392b"/>`;
+    g += `<line x1="${f(X(ci.xc))}" y1="${f(Y(ci.yc))}" x2="${f(X(pts[0][0]))}" y2="${f(Y(pts[0][1]))}" stroke="#c0392b" stroke-width="0.8" stroke-dasharray="3,3"/>`;
+  }
+  g += `<text x="${pad}" y="${Hp - 10}" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="#555">Critical circle / círculo crítico: centre (${ci.xc}; ${ci.yc}) m, R = ${ci.R} m</text>`;
   const fsTxt = `FS Bishop = ${c.fsBishop}${c.fsSpencer != null ? ` · Spencer = ${c.fsSpencer}` : ''} (mín. ${c.fsRequerido})`;
   g += `<text x="${pad}" y="22" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#12232b" font-weight="600">${c.nome} — ${fsTxt}</text>`;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${Hp}" width="100%" style="max-width:${W}px;background:#fff">${g}</svg>`;
@@ -852,6 +904,253 @@ function desenharCenario(c) {
 const __api = { interpolar, fatiar, bishop, spencer, buscarCirculoCritico, regiaoPadrao, perfilTalude, cenariosAnteprojeto, desenharCenario };
 if (typeof module !== 'undefined' && module.exports) module.exports = __api;
 if (typeof window !== 'undefined') window.EST = __api;
+
+})();
+// ===== lib/canada.js =====
+;(function(){
+/**
+ * Canadian slope assessment modes (preliminary, for review by a P.Eng.).
+ *
+ *   - Ontario (CA-ON): erosion hazard limit for confined river/stream valleys
+ *     per MNR "Understanding Natural Hazards" (2001) and the "Technical Guide —
+ *     River & Stream Systems: Erosion Hazard Limit" (2002): toe erosion
+ *     allowance + stable slope allowance (3H:1V minimum, or a valid
+ *     geotechnical study) = Long-Term Stable Top of Slope (LTSTOS), plus a 6 m
+ *     erosion access allowance. Factor of safety targets per the MNR land-use
+ *     table (most conservation authorities ask for FS ≥ 1.5).
+ *   - British Columbia (CA-BC): EGBC "Landslide Assessments in British
+ *     Columbia" professional practice guideline — static and pseudo-static
+ *     global stability for existing and proposed conditions and the Landslide
+ *     Assessment Assurance Statement. Acceptance criteria are set by the
+ *     approving authority; commonly used values are offered as defaults.
+ *
+ * All numbers are screening-level. A Qualified Professional must confirm
+ * parameters with site investigation and sign and seal the report.
+ */
+
+'use strict';
+
+const ESTc = (typeof require !== 'undefined') ? require('./estabilidade') : window.EST;
+
+// MNR (2002) — minimum toe erosion allowance (m), river within 15 m of the slope toe.
+// Columns without active erosion: bankfull width < 5 m, 5–30 m, > 30 m.
+const TOE_EROSION_MNR = {
+  'hard-rock':      { label: 'Hard rock (granite)',                                              active: [0, 2],  none: [0, 0, 1] },
+  'soft-rock':      { label: 'Soft rock (shale, limestone), cobbles, boulders',                  active: [2, 5],  none: [0, 1, 2] },
+  'stiff-cohesive': { label: 'Stiff/hard cohesive soil (clay, clayey silt), coarse granular, till', active: [5, 8],  none: [1, 2, 4] },
+  'soft-cohesive':  { label: 'Soft/firm cohesive soil, fine granular (sand, silt), fill',         active: [8, 15], none: [2, 5, 7] }
+};
+
+// MNR (2001) — design minimum factor of safety by land use.
+const FS_MNR_LAND_USE = {
+  A: { label: 'A — Passive (bush, farm field, no buildings near slope)', range: [1.10, 1.10] },
+  B: { label: 'B — Light (parks, pools, sheds, non-habitable structures)', range: [1.20, 1.30] },
+  C: { label: 'C — Active (habitable or occupied structures: residential, commercial, industrial)', range: [1.30, 1.50] },
+  D: { label: 'D — Infrastructure and public use (hospitals, schools, bridges, utilities)', range: [1.40, 1.50] }
+};
+
+const EROSION_ACCESS_ALLOWANCE_M = 6;
+const STABLE_SLOPE_DEFAULT_H_PER_V = 3;
+
+/** Map the app's soil classes to the MNR toe-erosion material groups. */
+function materialMNR(soloChave) {
+  return ({
+    'rocha-alterada': 'soft-rock',
+    'argila-rija': 'stiff-cohesive',
+    'aterro-compactado': 'stiff-cohesive',
+    'areia-compacta': 'stiff-cohesive',
+    'solo-residual': 'stiff-cohesive',
+    'argila-mole': 'soft-cohesive',
+    'areia-fofa': 'soft-cohesive',
+    'silte': 'soft-cohesive',
+    'aterro-lancado': 'soft-cohesive'
+  })[soloChave] || 'soft-cohesive';
+}
+
+function toeErosionAllowance({ material, activeErosion, bankfullWidth_m, riverDistanceToToe_m }) {
+  const t = TOE_EROSION_MNR[material] || TOE_EROSION_MNR['soft-cohesive'];
+  if (riverDistanceToToe_m != null && riverDistanceToToe_m > 15) {
+    return { value: 0, basis: 'Watercourse more than 15 m from the slope toe: MNR toe erosion table does not apply (confirm with the conservation authority).' };
+  }
+  if (activeErosion) {
+    return { value: t.active[1], basis: `${t.label}; evidence of active erosion: MNR range ${t.active[0]}–${t.active[1]} m (upper bound adopted).` };
+  }
+  const w = bankfullWidth_m == null ? 10 : bankfullWidth_m;
+  const i = w < 5 ? 0 : w <= 30 ? 1 : 2;
+  return { value: t.none[i], basis: `${t.label}; no active erosion; bankfull width ${w} m → ${t.none[i]} m.` };
+}
+
+function simpleSlopeModel(H, inclH, solo, camadas, aguaPresente, zw, q) {
+  const ext = 3 * H + 10;
+  const { perfil, L } = ESTc.perfilTalude(H, [{ inclH, altura: H }], ext, ext);
+  const cota = aguaPresente ? H - (zw == null ? H * 0.5 : Math.max(Math.min(zw, H), 0)) : null;
+  return {
+    modelo: {
+      perfil,
+      camadas: camadas && camadas.length ? camadas : [{ cotaBase: -Infinity, solo }],
+      freatica: aguaPresente ? [[-2 * ext, 0], [0, 0], [0.001, Math.max(cota, 0)], [4 * ext, Math.max(cota, 0)]] : null,
+      sobrecargas: q ? [{ x1: L, x2: L + ext, q }] : []
+    },
+    L
+  };
+}
+
+function analyse(H, inclH, p, kh = 0, rapido = false) {
+  const { modelo, L } = simpleSlopeModel(H, inclH, p.solo, p.camadas, p.aguaPresente, p.zw, p.q);
+  const r = ESTc.buscarCirculoCritico(modelo, { ...ESTc.regiaoPadrao(H, L), profundidadeMinima: Math.min(0.5, 0.1 * H), kh, ...(rapido ? { nCentros: 8, nRaios: 8 } : {}) });
+  return { r, modelo };
+}
+
+/** Flattest-needed inclination (H:V) that reaches fsTarget, by bisection between 0.5 and 6. */
+function stableInclination(H, p, fsTarget) {
+  const fs = (x, rapido = true) => { const a = analyse(H, x, p, 0, rapido).r; return a ? a.fsMinimo : 0; };
+  let lo = 0.5, hi = 6;
+  if (fs(hi) < fsTarget) return { inclH: null, note: `FS ${fsTarget} not reached even at 6H:1V with the adopted parameters.` };
+  if (fs(lo) >= fsTarget) return { inclH: lo };
+  for (let k = 0; k < 7; k++) { const m = (lo + hi) / 2; if (fs(m) >= fsTarget) hi = m; else lo = m; }
+  // Confirma com a busca completa e abate em passos de 0,1 se necessário.
+  let x = Math.ceil(hi * 10) / 10;
+  while (x < 6 && fs(x, false) < fsTarget) x = Math.round((x + 0.1) * 10) / 10;
+  return { inclH: x };
+}
+
+function scenarioOut(nome, res, fsReq, modelo) {
+  const r = res || {};
+  return {
+    name: nome,
+    fsBishop: r.fsBishop ?? null, fsSpencer: r.fsSpencer ?? null, fsMin: r.fsMinimo ?? null,
+    required: fsReq, meets: r.fsMinimo == null ? null : r.fsMinimo >= fsReq,
+    circle: r.circulo || null,
+    svg: res ? ESTc.desenharCenario({ nome, ...r, fsRequerido: fsReq, modelo }) : ''
+  };
+}
+
+/**
+ * Ontario assessment for a confined valley slope.
+ * p: { H, betaExisting (°), solo, soloChave, camadas, aguaPresente, zw, q,
+ *      landUse ('A'..'D'), fsTarget, activeErosion, bankfullWidth_m,
+ *      riverDistanceToToe_m, toeErosionOverride_m }
+ */
+function assessOntario(p) {
+  const H = p.H;
+  const landUse = FS_MNR_LAND_USE[p.landUse] ? p.landUse : 'C';
+  const fsTarget = p.fsTarget || 1.5;
+  const betaEx = p.betaExisting > 0 ? p.betaExisting : null;
+  const existingInclH = betaEx ? 1 / Math.tan(betaEx * Math.PI / 180) : null;
+
+  const existing = betaEx ? analyse(H, existingInclH, p) : null;
+  const tea = p.toeErosionOverride_m != null
+    ? { value: p.toeErosionOverride_m, basis: 'Value entered by the user (study or conservation authority direction).' }
+    : toeErosionAllowance({ material: materialMNR(p.soloChave), activeErosion: !!p.activeErosion, bankfullWidth_m: p.bankfullWidth_m, riverDistanceToToe_m: p.riverDistanceToToe_m });
+
+  const geo = stableInclination(H, p, fsTarget);
+  const crestFromToe = existingInclH != null ? existingInclH * H : null;
+  const line = inclH => {
+    if (inclH == null) return null;
+    const ltstosFromToe = tea.value + inclH * H;
+    const setback = crestFromToe != null ? Math.max(ltstosFromToe - crestFromToe, 0) : null;
+    return {
+      stableSlope_HperV: inclH,
+      ltstosFromToe_m: +ltstosFromToe.toFixed(1),
+      ltstosBehindExistingCrest_m: setback == null ? null : +setback.toFixed(1),
+      erosionHazardLimitBehindExistingCrest_m: setback == null ? null : +(setback + EROSION_ACCESS_ALLOWANCE_M).toFixed(1)
+    };
+  };
+
+  const r2 = x => Math.round(x * 100) / 100;
+  const out = {
+    jurisdiction: 'Ontario',
+    framework: 'MNR Understanding Natural Hazards (2001); Technical Guide — River & Stream Systems: Erosion Hazard Limit (2002); Conservation Authorities Act s.28 regulations',
+    landUse: { code: landUse, ...FS_MNR_LAND_USE[landUse] },
+    fsTarget,
+    toeErosionAllowance_m: tea.value,
+    toeErosionBasis: tea.basis,
+    erosionAccessAllowance_m: EROSION_ACCESS_ALLOWANCE_M,
+    existingSlope: betaEx ? { angle_deg: betaEx, inclination_HperV: r2(existingInclH), ...scenarioOut('Existing slope', existing.r, fsTarget, existing.modelo) } : null,
+    defaultLine: line(STABLE_SLOPE_DEFAULT_H_PER_V),
+    geotechnicalLine: geo.inclH != null ? line(geo.inclH) : null,
+    geotechnicalNote: geo.note || `Flattest inclination needed for FS ≥ ${fsTarget}: ${geo.inclH}H:1V (Bishop/Spencer search, adopted parameters).`,
+    notes: [
+      'The 3H:1V stable slope allowance is the MNR minimum unless a valid geotechnical study supports a different stable slope. Conservation authorities may apply stricter local policies.',
+      'Toe erosion allowance per the MNR (2002) minimum table; a fluvial geomorphology study or 100× the average annual recession rate may replace it.',
+      'Soil parameters are reference values. A P.Eng. must confirm stratigraphy and groundwater with boreholes and monitoring wells before the report is filed.'
+    ]
+  };
+  out.sectionSvg = drawOntario(H, out, existingInclH);
+  return out;
+}
+
+/**
+ * British Columbia assessment (EGBC landslide assessment guideline).
+ * p: { H, betaExisting, betaProposed, solo, camadas, aguaPresente, zw, q,
+ *      pga_g (2% in 50 yr, NBC 2020), khFraction (default 0.5),
+ *      fsStatic (default 1.5), fsSeismic (default 1.0) }
+ */
+function assessBC(p) {
+  const H = p.H;
+  const fsStatic = p.fsStatic || 1.5, fsSeismic = p.fsSeismic || 1.0;
+  const khFraction = p.khFraction == null ? 0.5 : p.khFraction;
+  const kh = p.pga_g ? +(khFraction * p.pga_g).toFixed(3) : 0;
+  const scen = [];
+  const run = (label, beta) => {
+    if (!(beta > 0)) return;
+    const inclH = 1 / Math.tan(beta * Math.PI / 180);
+    const st = analyse(H, inclH, p);
+    scen.push(scenarioOut(`${label} — static`, st.r, fsStatic, st.modelo));
+    if (kh > 0) {
+      const sz = analyse(H, inclH, p, kh);
+      scen.push(scenarioOut(`${label} — pseudo-static (kh = ${kh})`, sz.r, fsSeismic, sz.modelo));
+    }
+  };
+  run('Existing slope', p.betaExisting);
+  run('Proposed slope', p.betaProposed);
+  return {
+    jurisdiction: 'British Columbia',
+    framework: 'EGBC Professional Practice Guidelines — Landslide Assessments in British Columbia (current version); Community Charter s.56 / Local Government Act s.524; NBC 2020 seismic hazard',
+    criteria: { fsStatic, fsSeismic, khFraction, pga_g: p.pga_g || null, kh },
+    scenarios: scen,
+    assuranceStatement: [
+      'Landslide Assessment Assurance Statement (EGBC guideline appendix) to be completed, signed, sealed and dated by the Qualified Professional.',
+      'State whether the land may be used safely for the use intended, and under which conditions (covenant, setbacks, drainage, monitoring).',
+      'Reference the approving authority\'s landslide safety criteria (annual probability or factor of safety) and how they were met.'
+    ],
+    notes: [
+      'FS 1.5 static and 1.0 pseudo-static (kh = 0.5·PGA, 2% in 50 years) are commonly used screening values; the approving authority sets the binding criteria.',
+      kh > 0 ? 'Pseudo-static FS below 1.0 calls for a displacement analysis (e.g. Newmark) rather than rejection outright.' : 'Enter the site PGA (2% in 50 years, NBC 2020 seismic hazard tool) to run the pseudo-static check.',
+      'Soil parameters are reference values; confirm with site investigation.'
+    ]
+  };
+}
+
+function drawOntario(H, o, existingInclH) {
+  const W = 760, Hp = 300, pad = 40;
+  const crest = existingInclH != null ? existingInclH * H : 3 * H;
+  const lines = [o.defaultLine, o.geotechnicalLine].filter(Boolean);
+  const xMaxWorld = Math.max(crest, ...lines.map(l => l.ltstosFromToe_m)) + EROSION_ACCESS_ALLOWANCE_M + 6;
+  const xMinWorld = -Math.max(o.toeErosionAllowance_m, 0) - 6;
+  const esc = Math.min((W - 2 * pad) / (xMaxWorld - xMinWorld), (Hp - 2 * pad - 30) / (H * 1.2));
+  const X = x => pad + (x - xMinWorld) * esc, Y = y => Hp - pad - y * esc;
+  const f = v => Math.round(v * 10) / 10;
+  const t = (x, y, s, c = '#12232b', a = 'middle') => `<text x="${f(x)}" y="${f(y)}" font-family="Segoe UI, Arial, sans-serif" font-size="11" fill="${c}" text-anchor="${a}">${s}</text>`;
+  let g = `<polygon points="${[[xMinWorld, -0.15 * H], [xMinWorld, 0], [0, 0], [crest, H], [xMaxWorld, H], [xMaxWorld, -0.15 * H]].map(p => f(X(p[0])) + ',' + f(Y(p[1]))).join(' ')}" fill="#e9e2d2" stroke="#12232b" stroke-width="1.5"/>`;
+  g += `<line x1="${f(X(xMinWorld))}" y1="${f(Y(0.02))}" x2="${f(X(-0.3))}" y2="${f(Y(0.02))}" stroke="#2b7fb8" stroke-width="3"/>` + t(X(xMinWorld + 2), Y(0) + 14, 'watercourse', '#2b7fb8', 'start');
+  const toeE = -0 + o.toeErosionAllowance_m;
+  if (o.toeErosionAllowance_m > 0) g += `<line x1="${f(X(0))}" y1="${f(Y(-0.08 * H))}" x2="${f(X(toeE))}" y2="${f(Y(-0.08 * H))}" stroke="#c0392b" stroke-width="1.2"/>` + t(X(toeE / 2), Y(-0.08 * H) + 13, `toe erosion ${o.toeErosionAllowance_m} m`, '#c0392b');
+  lines.forEach((l, i) => {
+    const col = i === 0 ? '#7a5c00' : '#4a7c3f';
+    g += `<line x1="${f(X(toeE))}" y1="${f(Y(0))}" x2="${f(X(l.ltstosFromToe_m))}" y2="${f(Y(H))}" stroke="${col}" stroke-width="1.6" stroke-dasharray="6,3"/>`;
+    g += `<line x1="${f(X(l.ltstosFromToe_m))}" y1="${f(Y(H))}" x2="${f(X(l.ltstosFromToe_m))}" y2="${f(Y(H) - 30 - 14 * i)}" stroke="${col}" stroke-width="1.2"/>` + t(X(l.ltstosFromToe_m), Y(H) - 34 - 14 * i, `LTSTOS (${l.stableSlope_HperV}H:1V)`, col);
+    const ehl = l.ltstosFromToe_m + EROSION_ACCESS_ALLOWANCE_M;
+    g += `<line x1="${f(X(ehl))}" y1="${f(Y(H))}" x2="${f(X(ehl))}" y2="${f(Y(H) - 22 - 14 * i)}" stroke="${col}" stroke-width="2.2"/>`;
+  });
+  g += t(X(crest), Y(H) + 14, 'existing top of slope');
+  g += `<text x="${pad}" y="20" font-family="Segoe UI, Arial, sans-serif" font-size="13" font-weight="600" fill="#12232b">Erosion hazard limit — LTSTOS + ${EROSION_ACCESS_ALLOWANCE_M} m erosion access allowance (thick line)</text>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${Hp}" width="100%" style="max-width:${W}px;background:#fff">${g}</svg>`;
+}
+
+const __api = { assessOntario, assessBC, toeErosionAllowance, materialMNR, stableInclination, TOE_EROSION_MNR, FS_MNR_LAND_USE, EROSION_ACCESS_ALLOWANCE_M };
+if (typeof module !== 'undefined' && module.exports) module.exports = __api;
+if (typeof window !== 'undefined') window.CAN = __api;
 
 })();
 // ===== lib/nbr.js =====
@@ -879,6 +1178,7 @@ if (typeof window !== 'undefined') window.EST = __api;
 const GRAU = Math.PI / 180;
 const GEO = (typeof require !== 'undefined') ? require('./geometria') : window.GEO;
 const EST = (typeof require !== 'undefined') ? require('./estabilidade') : window.EST;
+const CAN = (typeof require !== 'undefined') ? require('./canada') : window.CAN;
 
 // ---------------------------------------------------------------------------
 // Base normativa
@@ -918,15 +1218,15 @@ const FS_NBR11682 = {
  * gamma em kN/m³, phi em graus, coesao em kPa.
  */
 const SOLOS = {
-  'areia-fofa':          { nome: 'Areia fofa',                     gamma: 17, phi: 28, coesao: 0,  sptTipico: '2–8' },
-  'areia-compacta':      { nome: 'Areia medianamente compacta a compacta', gamma: 19, phi: 34, coesao: 0,  sptTipico: '9–40' },
-  'silte':               { nome: 'Silte / solo siltoso',           gamma: 18, phi: 28, coesao: 10, sptTipico: '4–15' },
-  'argila-mole':         { nome: 'Argila mole a média',            gamma: 16, phi: 20, coesao: 15, sptTipico: '2–8' },
-  'argila-rija':         { nome: 'Argila rija a dura',             gamma: 19, phi: 25, coesao: 40, sptTipico: '9–30' },
-  'solo-residual':       { nome: 'Solo residual / saprolito',      gamma: 18, phi: 30, coesao: 15, sptTipico: '8–30' },
-  'aterro-compactado':   { nome: 'Aterro compactado controlado',   gamma: 19, phi: 32, coesao: 5,  sptTipico: '—' },
-  'aterro-lancado':      { nome: 'Aterro lançado / solo de baixa qualidade', gamma: 16, phi: 22, coesao: 2, sptTipico: '1–5' },
-  'rocha-alterada':      { nome: 'Rocha alterada / saprolito rochoso', gamma: 21, phi: 38, coesao: 30, sptTipico: '>40' }
+  'areia-fofa':          { nomeEn: 'Loose sand', nome: 'Areia fofa',                     gamma: 17, phi: 28, coesao: 0,  sptTipico: '2–8' },
+  'areia-compacta':      { nomeEn: 'Medium dense to dense sand', nome: 'Areia medianamente compacta a compacta', gamma: 19, phi: 34, coesao: 0,  sptTipico: '9–40' },
+  'silte':               { nomeEn: 'Silt / silty soil', nome: 'Silte / solo siltoso',           gamma: 18, phi: 28, coesao: 10, sptTipico: '4–15' },
+  'argila-mole':         { nomeEn: 'Soft to firm clay', nome: 'Argila mole a média',            gamma: 16, phi: 20, coesao: 15, sptTipico: '2–8' },
+  'argila-rija':         { nomeEn: 'Stiff to hard clay', nome: 'Argila rija a dura',             gamma: 19, phi: 25, coesao: 40, sptTipico: '9–30' },
+  'solo-residual':       { nomeEn: 'Residual soil / saprolite', nome: 'Solo residual / saprolito',      gamma: 18, phi: 30, coesao: 15, sptTipico: '8–30' },
+  'aterro-compactado':   { nomeEn: 'Engineered (compacted) fill', nome: 'Aterro compactado controlado',   gamma: 19, phi: 32, coesao: 5,  sptTipico: '—' },
+  'aterro-lancado':      { nomeEn: 'Uncontrolled fill / poor soil', nome: 'Aterro lançado / solo de baixa qualidade', gamma: 16, phi: 22, coesao: 2, sptTipico: '1–5' },
+  'rocha-alterada':      { nomeEn: 'Weathered rock', nome: 'Rocha alterada / saprolito rochoso', gamma: 21, phi: 38, coesao: 30, sptTipico: '>40' }
 };
 
 // Sobrecarga típica no topo do talude conforme o uso previsto (kPa)
@@ -1738,10 +2038,40 @@ function etapasExecutivas(chave, ctx) {
  *   aguaPresente (bool), profundidadeNA_m, espacoDisponivel (bool), acessoRestrito (bool),
  *   riscoVidas ('alto'|'medio'|'baixo'), riscoMateriais ('alto'|'medio'|'baixo')
  */
+/**
+ * Camadas da sondagem: [{ profundidadeBase_m, tipoSolo } ou { profundidadeBase_m,
+ * nome, gamma, phi, coesao }], de cima para baixo, profundidades a partir do
+ * topo do talude. A última camada se estende para baixo indefinidamente.
+ */
+function normalizarCamadas(lista, H) {
+  if (!Array.isArray(lista)) return [];
+  const out = [];
+  for (const c of lista) {
+    if (!c) continue;
+    let solo, chave;
+    if (c.gamma != null && c.phi != null) {
+      solo = { nome: c.nome || 'Camada de sondagem', gamma: Number(c.gamma), phi: Number(c.phi), coesao: Number(c.coesao) || 0, sptTipico: c.spt || '—' };
+      chave = c.tipoSolo && SOLOS[c.tipoSolo] ? c.tipoSolo : 'personalizado';
+      if (!(solo.gamma > 0) || !(solo.phi >= 0)) continue;
+    } else if (SOLOS[c.tipoSolo]) {
+      solo = SOLOS[c.tipoSolo]; chave = c.tipoSolo;
+    } else continue;
+    const prof = c.profundidadeBase_m === '' || c.profundidadeBase_m == null ? null : Number(c.profundidadeBase_m);
+    out.push({ chave, solo, profundidadeBase_m: prof });
+  }
+  out.forEach((c, i) => { c.cotaBase = (i === out.length - 1 || c.profundidadeBase_m == null) ? -Infinity : H - c.profundidadeBase_m; });
+  return out;
+}
+
 function gerarProjetoContencao(p) {
-  const soloChave = SOLOS[p.tipoSolo] ? p.tipoSolo : 'solo-residual';
-  const solo = SOLOS[soloChave];
   const H = Math.min(Math.max(Number(p.alturaTalude_m) || 3, 0.5), 40);
+  // Sondagem / perfil de camadas (opcional): profundidades medidas a partir
+  // do topo do talude. A 1ª camada governa o empuxo e as verificações do muro;
+  // todas entram na estabilidade global.
+  const camadas = normalizarCamadas(p.camadas, H);
+  const soloChave = camadas.length ? camadas[0].chave : (SOLOS[p.tipoSolo] ? p.tipoSolo : 'solo-residual');
+  const solo = camadas.length ? camadas[0].solo : SOLOS[soloChave];
+  const camadasEst = camadas.map(c => ({ cotaBase: c.cotaBase, solo: c.solo }));
   const beta = Math.min(Math.max(Number(p.inclinacaoTalude_graus) || 0, 0), 60);
   // Inclinação do terreno ATRÁS da contenção depois da obra (terrapleno).
   // Não confundir com a inclinação atual da encosta: num corte contido, o
@@ -1810,7 +2140,7 @@ function gerarProjetoContencao(p) {
   if (principal) {
     const rodarEG = dims => EST.cenariosAnteprojeto({
       H, solo, q, inclinacaoAtual: beta, chave: principal.chave, dims,
-      aguaPresente: ctx.aguaPresente, zw: ctx.zw, fsReq: fsGlobalReq
+      aguaPresente: ctx.aguaPresente, zw: ctx.zw, fsReq: fsGlobalReq, camadas: camadasEst
     });
     if (principal.chave === 'retaludamento') {
       let dimsR = GEO.dimensoes('retaludamento', H, soloChave), eg = rodarEG(dimsR);
@@ -1819,7 +2149,7 @@ function gerarProjetoContencao(p) {
       const atual = eg.cenarios.filter(c => c.nome.startsWith('Situação atual'));
       while (aposObra(eg).atende === false && dimsR.inclH < 4) {
         dimsR = GEO.dimensoes('retaludamento', H, soloChave, { inclH: dimsR.inclH + 0.5 });
-        eg = EST.cenariosAnteprojeto({ H, solo, q, inclinacaoAtual: 0, chave: 'retaludamento', dims: dimsR, aguaPresente: ctx.aguaPresente, zw: ctx.zw, fsReq: fsGlobalReq });
+        eg = EST.cenariosAnteprojeto({ H, solo, q, inclinacaoAtual: 0, chave: 'retaludamento', dims: dimsR, aguaPresente: ctx.aguaPresente, zw: ctx.zw, fsReq: fsGlobalReq, camadas: camadasEst });
         eg.cenarios = atual.concat(eg.cenarios);
       }
       calcPrincipal = { dims: dimsR, inclinacaoInicialH: inicial };
@@ -1855,7 +2185,34 @@ function gerarProjetoContencao(p) {
     );
   }
 
+  // Modo Canadá (relatório preliminar em inglês para revisão de P.Eng.)
+  const jurisdicao = ['CA-ON', 'CA-BC'].includes(p.jurisdicao) ? p.jurisdicao : 'BR';
+  let avaliacaoCanada = null;
+  if (jurisdicao === 'CA-ON') {
+    avaliacaoCanada = CAN.assessOntario({
+      H, betaExisting: beta, solo, soloChave, camadas: camadasEst, aguaPresente: ctx.aguaPresente, zw: ctx.zw, q,
+      landUse: p.usoSoloOntario, fsTarget: Number(p.fsAlvo) || 1.5, activeErosion: !!p.erosaoAtiva,
+      bankfullWidth_m: p.larguraLeito_m != null && p.larguraLeito_m !== '' ? Number(p.larguraLeito_m) : null,
+      riverDistanceToToe_m: p.distanciaRioPe_m != null && p.distanciaRioPe_m !== '' ? Number(p.distanciaRioPe_m) : null,
+      toeErosionOverride_m: p.erosaoPeManual_m != null && p.erosaoPeManual_m !== '' ? Number(p.erosaoPeManual_m) : null
+    });
+  } else if (jurisdicao === 'CA-BC') {
+    avaliacaoCanada = CAN.assessBC({
+      H, betaExisting: beta, betaProposed: Number(p.inclinacaoProposta_graus) || 0, solo, camadas: camadasEst,
+      aguaPresente: ctx.aguaPresente, zw: ctx.zw, q,
+      pga_g: Number(p.pga_g) || 0, fsStatic: Number(p.fsAlvo) || 1.5
+    });
+  }
+  if (avaliacaoCanada) {
+    avaliacaoCanada.soilProfile = (camadas.length ? camadas : [{ profundidadeBase_m: null, solo }]).map(c => ({
+      bottomDepth_m: c.profundidadeBase_m, soil: c.solo.nomeEn || (c.chave === 'personalizado' || c.solo.nome === 'Camada de sondagem' ? 'Borehole layer (measured parameters)' : c.solo.nome), gamma_kNm3: c.solo.gamma, phi_deg: c.solo.phi, c_kPa: c.solo.coesao
+    }));
+    avaliacaoCanada.inputs = { slopeHeight_m: H, existingSlope_deg: beta, surcharge_kPa: q, groundwater: ctx.aguaPresente ? `yes${ctx.zw != null ? `, ${ctx.zw} m below crest` : ''}` : 'not identified' };
+  }
+
   return {
+    jurisdicao,
+    avaliacaoCanada,
     tituloRelatorio: 'Anteprojeto de Contenção de Encosta — conforme Normas Brasileiras (NBR)',
     dataGeracao: new Date().toISOString(),
     parametrosAdotados: {
@@ -2870,6 +3227,38 @@ Object.keys(NBR.SOBRECARGA_USO).forEach(u => {
   const op = document.createElement('option'); op.value = u; op.textContent = ROTULOS_USO[u] || u;
   $('#sel-uso').appendChild(op);
 });
+// jurisdição: mostra os campos do modo escolhido
+function atualizarJur() {
+  const j = $('#sel-jur').value;
+  document.querySelectorAll('.so-ca').forEach(e => { e.style.display = j === 'BR' ? 'none' : ''; });
+  document.querySelectorAll('.so-on').forEach(e => { e.style.display = j === 'CA-ON' ? '' : 'none'; });
+  document.querySelectorAll('.so-bc').forEach(e => { e.style.display = j === 'CA-BC' ? '' : 'none'; });
+}
+$('#sel-jur').addEventListener('change', atualizarJur); atualizarJur();
+
+// camadas da sondagem
+function adicionarCamada() {
+  const tr = document.createElement('tr');
+  const opts = ['<option value="">personalizado (γ, φ, c)</option>'].concat(Object.entries(NBR.SOLOS).map(([k, s]) => `<option value="${k}">${s.nome}</option>`)).join('');
+  tr.innerHTML = `<td><input type="number" step="0.1" min="0" class="c-prof" placeholder="última: vazio"></td><td><select class="c-tipo">${opts}</select></td>` +
+    `<td><input type="number" step="0.5" class="c-gamma"></td><td><input type="number" step="1" class="c-phi"></td><td><input type="number" step="1" class="c-c"></td>` +
+    `<td><button type="button" class="c-rem" title="remover">✕</button></td>`;
+  tr.querySelector('.c-rem').addEventListener('click', () => tr.remove());
+  $('#tab-camadas').appendChild(tr);
+}
+$('#btn-camada').addEventListener('click', adicionarCamada);
+function lerCamadas() {
+  return Array.from(document.querySelectorAll('#tab-camadas tr')).slice(1).map(tr => {
+    const g = v => tr.querySelector(v).value;
+    const tipo = g('.c-tipo');
+    const c = { profundidadeBase_m: g('.c-prof') === '' ? null : Number(g('.c-prof')) };
+    if (g('.c-gamma') !== '' && g('.c-phi') !== '') Object.assign(c, { gamma: Number(g('.c-gamma')), phi: Number(g('.c-phi')), coesao: Number(g('.c-c')) || 0, tipoSolo: tipo || undefined, nome: tipo ? NBR.SOLOS[tipo].nome : 'Camada de sondagem' });
+    else if (tipo) c.tipoSolo = tipo;
+    else return null;
+    return c;
+  }).filter(Boolean);
+}
+
 $('#nota-modo').textContent = 'Modo determinístico sempre disponível: sem chave de IA, informe ao menos a altura do desnível. Com a chave gratuita do Gemini, os documentos são lidos automaticamente.';
 
 // chave lembrada (localStorage pode estar indisponível em ambientes restritos)
@@ -2896,7 +3285,43 @@ function mdParaHtml(md) {
 // Renderiza as seções do projeto executivo: desenhos, estrutural, memória de
 // cálculo, quantitativos, orçamento EMOP/BDI, metodologia e referências.
 function money(v) { return 'R$ ' + Number(v).toLocaleString('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
-function renderExecutivo(exe, des) {
+function renderCanada(a) {
+  if (!a) return '';
+  const fs = v => v == null ? '—' : Number(v).toFixed(2);
+  const yes = v => v === true ? '<span class="badge ok">MEETS</span>' : v === false ? '<span class="badge nao">DOES NOT MEET</span>' : '<span class="badge pende">—</span>';
+  let h = `<div class="card" lang="en"><h2>🇨🇦 Preliminary Slope Stability Assessment — ${esc(a.jurisdiction)}</h2>`;
+  h += `<p class="hint">Screening-level assessment for review by a Professional Engineer (P.Eng.) licensed in ${esc(a.jurisdiction)}. Not for submission without site investigation, review, signature and seal.</p>`;
+  h += `<p style="font-size:.88rem"><strong>Framework:</strong> ${esc(a.framework)}</p>`;
+  h += '<h3>1. Inputs</h3><div class="rolagem"><table>' +
+    `<tr><td>Slope height</td><td>${a.inputs.slopeHeight_m} m</td></tr><tr><td>Existing slope</td><td>${a.inputs.existingSlope_deg ? a.inputs.existingSlope_deg + '°' : 'not entered'}</td></tr>` +
+    `<tr><td>Surcharge at crest</td><td>${a.inputs.surcharge_kPa} kPa</td></tr><tr><td>Groundwater</td><td>${esc(a.inputs.groundwater)}</td></tr></table></div>`;
+  h += '<h3>2. Soil profile (from crest)</h3><div class="rolagem"><table><tr><th>Bottom depth (m)</th><th>Soil</th><th>γ (kN/m³)</th><th>φ′ (°)</th><th>c′ (kPa)</th></tr>' +
+    a.soilProfile.map(l => `<tr><td>${l.bottomDepth_m ?? 'below'}</td><td>${esc(l.soil)}</td><td>${l.gamma_kNm3}</td><td>${l.phi_deg}</td><td>${l.c_kPa}</td></tr>`).join('') + '</table></div>';
+  if (a.jurisdiction === 'Ontario') {
+    h += `<h3>3. Factor of safety criterion</h3><p style="font-size:.88rem">Land use ${esc(a.landUse.label)} — MNR range ${a.landUse.range[0]}–${a.landUse.range[1]}. Target adopted: <strong>FS ≥ ${a.fsTarget}</strong>.</p>`;
+    if (a.existingSlope) {
+      h += `<h3>4. Existing slope stability</h3><p style="font-size:.88rem">${a.existingSlope.angle_deg}° (${a.existingSlope.inclination_HperV}H:1V): FS Bishop ${fs(a.existingSlope.fsBishop)}, Spencer ${fs(a.existingSlope.fsSpencer)} ${yes(a.existingSlope.meets)}</p><div class="rolagem">${a.existingSlope.svg}</div>`;
+    }
+    const row = (n, l) => l ? `<tr><td>${n}</td><td>${l.stableSlope_HperV}H:1V</td><td>${l.ltstosFromToe_m}</td><td>${l.ltstosBehindExistingCrest_m ?? '—'}</td><td><strong>${l.erosionHazardLimitBehindExistingCrest_m ?? '—'}</strong></td></tr>` : '';
+    h += '<h3>5. Erosion hazard limit (confined valley)</h3>';
+    h += `<p style="font-size:.88rem">Toe erosion allowance: <strong>${a.toeErosionAllowance_m} m</strong> — ${esc(a.toeErosionBasis)} Erosion access allowance: ${a.erosionAccessAllowance_m} m.</p>`;
+    h += '<div class="rolagem"><table><tr><th>Basis</th><th>Stable slope</th><th>LTSTOS from toe (m)</th><th>LTSTOS behind existing crest (m)</th><th>Erosion hazard limit behind existing crest (m)</th></tr>' +
+      row('MNR default (3H:1V minimum)', a.defaultLine) + row('Geotechnical (limit equilibrium)', a.geotechnicalLine) + '</table></div>';
+    h += `<p class="hint">${esc(a.geotechnicalNote)}</p><div class="rolagem">${a.sectionSvg}</div>`;
+  } else {
+    const c = a.criteria;
+    h += `<h3>3. Acceptance criteria</h3><p style="font-size:.88rem">Static FS ≥ ${c.fsStatic}; pseudo-static FS ≥ ${c.fsSeismic}${c.kh ? ` with kh = ${c.khFraction}·PGA = ${c.kh} (PGA ${c.pga_g} g)` : ' (enter PGA to run)'}.</p>`;
+    h += '<h3>4. Global stability</h3><div class="rolagem"><table><tr><th>Case</th><th>FS Bishop</th><th>FS Spencer</th><th>Required</th><th>Result</th></tr>' +
+      a.scenarios.map(s => `<tr><td>${esc(s.name)}</td><td>${fs(s.fsBishop)}</td><td>${fs(s.fsSpencer)}</td><td>${s.required}</td><td>${yes(s.meets)}</td></tr>`).join('') + '</table></div>';
+    a.scenarios.forEach(s => { if (s.svg) h += `<div class="rolagem">${s.svg}</div>`; });
+    h += '<h3>5. Landslide Assessment Assurance Statement</h3>' + lista(a.assuranceStatement);
+  }
+  h += '<h3>Notes and limitations</h3>' + lista(a.notes);
+  h += '<div class="aviso"><strong>Professional seal:</strong> Prepared by: ____________________ P.Eng. · Licence No.: __________ · Date: __________ · Seal:</div></div>';
+  return h;
+}
+
+function renderExecutivo(exe, des, canada) {
   if (!exe) return '';
   let h = '';
 
@@ -2929,6 +3354,10 @@ function renderExecutivo(exe, des) {
   h += '<div class="card"><h2>📦 Planilha de materiais (quantitativos)</h2><div class="rolagem"><table><tr><th>#</th><th>Descrição</th><th>Un.</th><th>Quant.</th></tr>';
   exe.quantitativos.forEach((q, i) => { h += `<tr><td>${i + 1}</td><td>${esc(q.descricao)}${q.obs ? ` <span class="hint">(${esc(q.obs)})</span>` : ''}</td><td>${esc(q.unidade)}</td><td>${q.quantidade}</td></tr>`; });
   h += '</table></div>';
+  if (canada) {
+    // Modo Canadá: sem orçamento em reais (EMOP-RJ / BDI TCU não se aplicam).
+    h += '<p class="hint">Cost estimate omitted in Canadian mode (Brazilian EMOP-RJ prices and TCU BDI do not apply).</p></div>';
+  } else {
   h += '<h2>💰 Orçamento estimativo (referência EMOP-RJ)</h2><div class="rolagem"><table><tr><th>#</th><th>Descrição</th><th>Un.</th><th>Quant.</th><th>P. unit.</th><th>Total</th></tr>';
   orc.itens.forEach(it => { h += `<tr><td>${it.item}</td><td>${esc(it.descricao)}</td><td>${esc(it.unidade)}</td><td>${it.quantidade}</td><td>${money(it.precoUnitario)}</td><td>${money(it.total)}</td></tr>`; });
   h += `<tr><th colspan="5" style="text-align:right">Subtotal (custo direto)</th><th>${money(orc.subtotal)}</th></tr>`;
@@ -2942,6 +3371,7 @@ function renderExecutivo(exe, des) {
   h += '<div class="rolagem"><table><tr><th>Componente</th><th>Valor</th></tr>';
   bdi.composicao.forEach(c => { h += `<tr><td>${esc(c.item)}</td><td>${esc(c.valor)}</td></tr>`; });
   h += `</table></div><p class="hint">${esc(bdi.observacao)}</p></div>`;
+  }
 
   h += '<div class="card"><h2>📖 Metodologia de cálculo (estabilidade de taludes)</h2>';
   exe.metodologia.itens.forEach(m => { h += `<h3>${esc(m.etapa)}</h3><p style="font-size:.88rem">${esc(m.texto)}</p>`; });
@@ -3286,6 +3716,8 @@ function render(d) {
       <h3>Empuxos (Rankine)</h3>${tabela(p.empuxos)}
     </div>
 
+    ${renderCanada(p.avaliacaoCanada)}
+
     ${s ? `<div class="card">
       <h2>✅ Solução recomendada: ${esc(s.nome)}</h2>
       <h3>Justificativa</h3>${lista(s.justificativa)}
@@ -3313,7 +3745,7 @@ function render(d) {
       <div class="rolagem"><table><tr><th>Norma</th><th>Escopo</th></tr>${p.normasAplicaveis.map(n => `<tr><td>${esc(n.norma)}</td><td>${esc(n.escopo)}</td></tr>`).join('')}</table></div>
     </div>
 
-    ${renderExecutivo(d.executivo, d.desenhos)}
+    ${renderExecutivo(d.executivo, d.desenhos, !!p.avaliacaoCanada)}
 
     ${overlayCardHTML(d)}
 
@@ -3384,7 +3816,17 @@ $('#form').addEventListener('submit', async ev => {
       espacoDisponivel: chk('espacoDisponivel'),
       acessoRestrito: chk('acessoRestrito'),
       riscoVidas: v('riscoVidas', 'riscoVidas'),
-      riscoMateriais: v('riscoMateriais', 'riscoMateriais')
+      riscoMateriais: v('riscoMateriais', 'riscoMateriais'),
+      camadas: lerCamadas(),
+      jurisdicao: fd.get('jurisdicao') || 'BR',
+      fsAlvo: fd.get('fsAlvo') || null,
+      usoSoloOntario: fd.get('usoSoloOntario'),
+      distanciaRioPe_m: fd.get('distanciaRioPe_m'),
+      larguraLeito_m: fd.get('larguraLeito_m'),
+      erosaoPeManual_m: fd.get('erosaoPeManual_m'),
+      erosaoAtiva: !!fd.get('erosaoAtiva'),
+      inclinacaoProposta_graus: fd.get('inclinacaoProposta_graus'),
+      pga_g: fd.get('pga_g')
     };
 
     if (parametros.alturaTalude_m == null && !extracao) {
