@@ -104,6 +104,7 @@ app.post(
       const parametros = {
         alturaTalude_m: val('alturaTalude_m', 'alturaTalude_m', Number),
         inclinacaoTalude_graus: val('inclinacaoTalude_graus', 'inclinacaoTalude_graus', Number),
+        inclinacaoTerrapleno_graus: form.inclinacaoTerrapleno_graus ? Number(form.inclinacaoTerrapleno_graus) : 0,
         extensao_m: val('extensao_m', 'extensao_m', Number),
         situacao: val('situacao', 'situacao'),
         tipoSolo: val('tipoSolo', 'tipoSoloProvavel'),
