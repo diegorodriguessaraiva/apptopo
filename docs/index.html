@@ -304,7 +304,7 @@ function dimensoes(chave, H, soloChave, opcoes = {}) {
       return {
         H: r2(H),
         inclV: 1,
-        inclH: argiloso ? 2 : 1.5,
+        inclH: opcoes.inclH || (argiloso ? 2 : 1.5),
         alturaBanco: 5,
         larguraBerma: 2.0,
         numeroBancos: Math.max(1, Math.ceil(H / 5))
@@ -352,13 +352,16 @@ const REFERENCIAS = [
   'ASSOCIAÇÃO BRASILEIRA DE NORMAS TÉCNICAS. NBR 16920-1: Muros e taludes em solos reforçados — Parte 1: Solos reforçados em aterros. Rio de Janeiro: ABNT, 2021.',
   'ASSOCIAÇÃO BRASILEIRA DE NORMAS TÉCNICAS. NBR 16920-2: Muros e taludes em solos reforçados — Parte 2: Solo grampeado. Rio de Janeiro: ABNT, 2021.',
   'ASSOCIAÇÃO BRASILEIRA DE NORMAS TÉCNICAS. NBR 6023: Informação e documentação — Referências — Elaboração. Rio de Janeiro: ABNT, 2018.',
+  'BISHOP, A. W. The use of the slip circle in the stability analysis of slopes. Géotechnique, v. 5, n. 1, p. 7–17, 1955.',
   'BOWLES, J. E. Foundation Analysis and Design. 5th ed. New York: McGraw-Hill, 1996.',
+  'DUNCAN, J. M.; WRIGHT, S. G.; BRANDON, T. L. Soil strength and slope stability. 2nd ed. Hoboken: John Wiley & Sons, 2014.',
   'CAPUTO, H. P. Mecânica dos solos e suas aplicações. 6. ed. Rio de Janeiro: LTC, 2015. v. 1 e 2.',
   'DAS, B. M. Fundamentos de engenharia geotécnica. Tradução da 8. ed. norte-americana. São Paulo: Cengage Learning, 2014.',
   'FUNDAÇÃO INSTITUTO DE GEOTÉCNICA DO MUNICÍPIO DO RIO DE JANEIRO (GEO-RIO). Manual técnico de encostas. 2. ed. Rio de Janeiro: GEO-RIO, 2014. v. 1–4.',
   'GERSCOVICH, D. M. S. Estabilidade de taludes. 2. ed. São Paulo: Oficina de Textos, 2016.',
   'GUIDICINI, G.; NIEBLE, C. M. Estabilidade de taludes naturais e de escavação. 2. ed. São Paulo: Blucher, 1984.',
   'ORTIGÃO, J. A. R.; SAYÃO, A. S. F. J. (Ed.). Handbook of slope stabilisation. Berlin: Springer, 2004.',
+  'SPENCER, E. A method of analysis of the stability of embankments assuming parallel inter-slice forces. Géotechnique, v. 17, n. 1, p. 11–26, 1967.',
   'TERZAGHI, K.; PECK, R. B.; MESRI, G. Soil mechanics in engineering practice. 3rd ed. New York: John Wiley & Sons, 1996.',
   'U.S. DEPARTMENT OF TRANSPORTATION. FEDERAL HIGHWAY ADMINISTRATION (FHWA). Geotechnical Engineering Circular No. 7: Soil Nail Walls — Reference Manual (FHWA-NHI-14-007). Washington, D.C.: FHWA, 2015.',
   'BRASIL. Tribunal de Contas da União. Acórdão nº 2.622/2013 — Plenário: taxas referenciais de BDI para obras públicas. Relator: Min. Marcos Bemquerer. Brasília: TCU, 2013.',
@@ -396,7 +399,7 @@ const METODOLOGIA = {
     },
     {
       etapa: '4. Estabilidade global (equilíbrio limite)',
-      texto: 'A estabilidade global da encosta com a contenção deve ser verificada por métodos de equilíbrio limite — Bishop Simplificado, Spencer ou Morgenstern-Price — pesquisando superfícies de ruptura circulares e não circulares, atendendo ao FS mínimo da ABNT NBR 11682:2009 (função dos níveis de segurança). Referências: GERSCOVICH (2016); GUIDICINI & NIEBLE (1984); GEO-RIO (2014).'
+      texto: 'A estabilidade global é calculada pelo método de Bishop Simplificado (equilíbrio de momentos, forças entre fatias horizontais) com busca do círculo crítico em malha de centros e raios e dois refinamentos; nos círculos críticos aplica-se também o método de Spencer (equilíbrio de forças e de momentos, forças entre fatias com inclinação constante). As poropressões vêm de uma linha freática horizontal na cota do NA, limitada à superfície do terreno. São analisados a situação atual (quando a inclinação existente é informada) e a situação após a obra; no retaludamento, a inclinação é abatida até atingir o FS da NBR 11682; o muro entra como zona rígida; no solo grampeado e na cortina, analisa-se o corte sem reforços e estima-se a força estabilizante necessária. Superfícies não circulares e parâmetros de ensaio ficam para o projeto executivo. Referências: BISHOP (1955); SPENCER (1967); DUNCAN, WRIGHT e BRANDON (2014); GERSCOVICH (2016).'
     },
     {
       etapa: '5. Dimensionamento estrutural',
@@ -412,6 +415,443 @@ const METODOLOGIA = {
 const __api = { REFERENCIAS, FONTES_PARAMETROS, METODOLOGIA };
 if (typeof module !== 'undefined' && module.exports) module.exports = __api;
 if (typeof window !== 'undefined') window.REF = __api;
+
+})();
+// ===== lib/estabilidade.js =====
+;(function(){
+/**
+ * Estabilidade global de taludes por equilíbrio limite (superfícies circulares).
+ *
+ * Métodos:
+ *   - Bishop Simplificado (equilíbrio de momentos; forças entre fatias horizontais);
+ *   - Spencer (equilíbrio de forças e de momentos; forças entre fatias paralelas,
+ *     inclinação θ constante) — aplicado aos círculos críticos de Bishop.
+ *
+ * Busca do círculo crítico: malha de centros × raios (por cota de tangência),
+ * seguida de dois refinamentos em torno do melhor centro.
+ *
+ * Convenção de coordenadas (m): x horizontal, y vertical para cima. O talude
+ * sobe para a DIREITA (pé à esquerda, crista à direita); a massa instável
+ * escorrega para a esquerda.
+ *
+ * Modelo:
+ *   perfil:   polilinha da superfície do terreno [[x, y], ...] em x crescente;
+ *   camadas:  [{ cotaBase, solo: { nome, gamma, phi, coesao } }, ...] de cima
+ *             para baixo (a última se estende para baixo indefinidamente);
+ *   zonas:    [{ nome, poligono: [[x, y], ...], solo }] (ex.: o próprio muro),
+ *             que têm prioridade sobre as camadas;
+ *   freatica: polilinha da linha freática (opcional); u = γw·(y_freática − y);
+ *   sobrecargas: [{ x1, x2, q }] em kPa sobre a superfície.
+ *
+ * Referências: BISHOP (1955); SPENCER (1967); GERSCOVICH (2016); DUNCAN,
+ * WRIGHT & BRANDON, Soil Strength and Slope Stability, 2. ed. (2014).
+ *
+ * IMPORTANTE: análise de anteprojeto, com parâmetros de referência. O projeto
+ * executivo exige parâmetros de ensaio e revisão por engenheiro habilitado.
+ */
+
+'use strict';
+
+const GAMMA_AGUA = 9.81;
+const MALFA_MIN = 0.2;          // limite de mα (Whitman & Bailey, 1967)
+
+// ---------------------------------------------------------------------------
+// Geometria
+// ---------------------------------------------------------------------------
+
+function interpolar(polilinha, x) {
+  const p = polilinha;
+  if (x <= p[0][0]) return p[0][1];
+  if (x >= p[p.length - 1][0]) return p[p.length - 1][1];
+  for (let i = 1; i < p.length; i++) {
+    if (x <= p[i][0]) {
+      const [x1, y1] = p[i - 1], [x2, y2] = p[i];
+      if (x2 - x1 < 1e-9) return Math.max(y1, y2);
+      return y1 + (y2 - y1) * (x - x1) / (x2 - x1);
+    }
+  }
+  return p[p.length - 1][1];
+}
+
+function dentroPoligono(x, y, pol) {
+  let dentro = false;
+  for (let i = 0, j = pol.length - 1; i < pol.length; j = i++) {
+    const [xi, yi] = pol[i], [xj, yj] = pol[j];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) dentro = !dentro;
+  }
+  return dentro;
+}
+
+function materialEm(modelo, x, y) {
+  for (const z of modelo.zonas || []) if (dentroPoligono(x, y, z.poligono)) return z.solo;
+  for (const c of modelo.camadas) if (y >= c.cotaBase) return c.solo;
+  return modelo.camadas[modelo.camadas.length - 1].solo;
+}
+
+function cotaFreatica(modelo, x) {
+  return modelo.freatica && modelo.freatica.length ? interpolar(modelo.freatica, x) : -Infinity;
+}
+
+function sobrecargaEm(modelo, x) {
+  let q = 0;
+  for (const s of modelo.sobrecargas || []) if (x >= s.x1 && x <= s.x2) q += s.q;
+  return q;
+}
+
+// ---------------------------------------------------------------------------
+// Fatias de um círculo
+// ---------------------------------------------------------------------------
+
+/**
+ * Divide em fatias a massa delimitada pelo círculo (xc, yc, R) e pela
+ * superfície do terreno. Retorna null se o círculo não corta o terreno de
+ * forma utilizável (sem trecho contínuo, ou massa desprezível).
+ */
+function fatiar(modelo, circ, nFatias = 30) {
+  const { xc, yc, R } = circ;
+  const xmin = modelo.perfil[0][0], xmax = modelo.perfil[modelo.perfil.length - 1][0];
+  const a = Math.max(xc - R, xmin), b = Math.min(xc + R, xmax);
+  if (b - a < 0.5) return null;
+
+  // Localiza o trecho contínuo mais largo em que o arco fica abaixo do terreno.
+  const amostras = 240, passo = (b - a) / amostras;
+  let melhor = null, ini = null;
+  const abaixo = x => {
+    const d = R * R - (x - xc) * (x - xc);
+    if (d <= 0) return false;
+    return yc - Math.sqrt(d) < interpolar(modelo.perfil, x) - 1e-6;
+  };
+  for (let i = 0; i <= amostras; i++) {
+    const x = a + i * passo;
+    if (abaixo(x)) { if (ini == null) ini = x; }
+    else if (ini != null) { if (!melhor || x - ini > melhor[1] - melhor[0]) melhor = [ini, x]; ini = null; }
+  }
+  if (ini != null && (!melhor || b - ini > melhor[1] - melhor[0])) melhor = [ini, b];
+  if (!melhor) return null;
+
+  // Refina os pontos de entrada/saída por bisseção.
+  const refinar = (xIn, xOut) => {
+    for (let k = 0; k < 30; k++) { const m = (xIn + xOut) / 2; if (abaixo(m)) xIn = m; else xOut = m; }
+    return (xIn + xOut) / 2;
+  };
+  let [x1, x2] = melhor;
+  if (x1 > a + 1e-9) x1 = refinar(x1, x1 - passo);          // cruzamento entre x1 − passo e x1
+  if (abaixo(x2)) return null;                              // arco sai pela borda do modelo
+  x2 = refinar(x2 - passo, x2);
+  if (x2 - x1 < 0.5) return null;
+  // Arcos que alcançam a borda do modelo não são válidos (massa truncada).
+  if (x1 <= xmin + 1e-6 || x2 >= xmax - 1e-6) return null;
+
+  const largura = (x2 - x1) / nFatias;
+  const fatias = [];
+  let profMax = 0;
+  for (let i = 0; i < nFatias; i++) {
+    const xm = x1 + (i + 0.5) * largura;
+    const yt = interpolar(modelo.perfil, xm);
+    const yb = yc - Math.sqrt(Math.max(R * R - (xm - xc) * (xm - xc), 0));
+    const h = yt - yb;
+    if (h <= 0) continue;
+    profMax = Math.max(profMax, h);
+    // Peso: integração vertical da coluna (γsat ≈ γ + 1 abaixo da freática).
+    // Freática limitada à superfície do terreno (sem lâmina d'água acima dele).
+    const yw = Math.min(cotaFreatica(modelo, xm), yt);
+    const nSub = Math.max(4, Math.ceil(h / 0.25)), dy = h / nSub;
+    let W = 0;
+    for (let k = 0; k < nSub; k++) {
+      const y = yb + (k + 0.5) * dy;
+      const s = materialEm(modelo, xm, y);
+      W += (y < yw ? s.gamma + 1 : s.gamma) * dy;
+    }
+    W = W * largura + sobrecargaEm(modelo, xm) * largura;
+    const sinA = (xm - xc) / R;
+    const alfa = Math.asin(Math.max(-1, Math.min(1, sinA)));
+    const base = materialEm(modelo, xm, yb + 1e-3);
+    const u = Math.max(yw - yb, 0) * GAMMA_AGUA;
+    fatias.push({ xm, b: largura, yb, yt, W, alfa, c: base.coesao, tanPhi: Math.tan(base.phi * Math.PI / 180), u });
+  }
+  if (fatias.length < 5 || profMax < 0.3) return null;
+  return { fatias, x1, x2, profMax };
+}
+
+// ---------------------------------------------------------------------------
+// Métodos de equilíbrio limite
+// ---------------------------------------------------------------------------
+
+/** Bishop Simplificado. Retorna { fs, resistente, atuante } ou null. */
+function bishop(fatias) {
+  let atuante = 0;
+  for (const f of fatias) atuante += f.W * Math.sin(f.alfa);
+  if (atuante <= 1e-6) return null;
+  let fs = 1.5;
+  for (let it = 0; it < 100; it++) {
+    let res = 0;
+    for (const f of fatias) {
+      const ma = Math.cos(f.alfa) * (1 + Math.tan(f.alfa) * f.tanPhi / fs);
+      if (ma < MALFA_MIN) return null;
+      res += (f.c * f.b + Math.max(f.W - f.u * f.b, 0) * f.tanPhi) / ma;
+    }
+    const novo = res / atuante;
+    if (Math.abs(novo - fs) < 1e-5) return { fs: novo, resistente: res, atuante };
+    fs = novo;
+  }
+  return { fs, resistente: null, atuante };
+}
+
+/**
+ * Spencer (1967). Resultante das forças entre fatias Q, inclinada de θ:
+ *   Q = [c'·l/F + (W·cosα − u·l)·tanφ'/F − W·sinα] / [cos(α−θ)·(1 + tan(α−θ)·tanφ'/F)]
+ * Equilíbrio de forças: ΣQ = 0 → Ff(θ). Momentos (círculo): ΣQ·cos(α−θ) = 0 → Fm(θ).
+ * A solução é o θ em que Ff = Fm.
+ */
+function spencer(fatias, fsInicial = 1.5) {
+  const Q = (F, th) => {
+    let sQ = 0, sM = 0;
+    for (const f of fatias) {
+      const l = f.b / Math.cos(f.alfa);
+      const num = f.c * l / F + (f.W * Math.cos(f.alfa) - f.u * l) * f.tanPhi / F - f.W * Math.sin(f.alfa);
+      const den = Math.cos(f.alfa - th) * (1 + Math.tan(f.alfa - th) * f.tanPhi / F);
+      if (den < 0.02) return null;
+      const q = num / den;
+      sQ += q; sM += q * Math.cos(f.alfa - th);
+    }
+    return { sQ, sM };
+  };
+  // Raiz em F de uma função g(F) decrescente, por bisseção num intervalo em
+  // torno do FS de Bishop (evita a região de F muito baixo, onde o
+  // denominador muda de sinal e a função deixa de ser monótona).
+  const raiz = g => {
+    let lo = Math.max(0.3, 0.5 * fsInicial), hi = Math.max(20, 4 * fsInicial);
+    let glo = g(lo), ghi = g(hi);
+    for (let k = 0; k < 6 && (glo == null || glo <= 0); k++) { lo = (lo + fsInicial) / 2; glo = g(lo); }
+    if (glo == null || ghi == null || glo * ghi > 0) return null;
+    for (let k = 0; k < 60; k++) {
+      const m = (lo + hi) / 2, gm = g(m);
+      if (gm == null) return null;
+      if (gm * glo > 0) { lo = m; glo = gm; } else hi = m;
+    }
+    return (lo + hi) / 2;
+  };
+  const Ff = th => raiz(F => { const r = Q(F, th); return r && r.sQ; });
+  const Fm = th => raiz(F => { const r = Q(F, th); return r && r.sM; });
+  const dif = th => { const a = Ff(th), b = Fm(th); return a == null || b == null ? null : { d: a - b, F: (a + b) / 2 }; };
+
+  // Varre θ em [−10°, 70°] e refina a troca de sinal de Ff − Fm.
+  let ant = null, thAnt = null;
+  for (let g = -10; g <= 70; g += 2.5) {
+    const th = g * Math.PI / 180, r = dif(th);
+    if (r && ant && r.d * ant.d <= 0) {
+      let lo = thAnt, hi = th, dlo = ant.d;
+      for (let k = 0; k < 40; k++) {
+        const m = (lo + hi) / 2, rm = dif(m);
+        if (!rm) break;
+        if (rm.d * dlo > 0) { lo = m; dlo = rm.d; } else hi = m;
+      }
+      const rf = dif((lo + hi) / 2);
+      if (rf) return { fs: rf.F, theta_graus: (lo + hi) / 2 * 180 / Math.PI };
+    }
+    if (r) { ant = r; thAnt = th; }
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------------------
+// Busca do círculo crítico
+// ---------------------------------------------------------------------------
+
+function avaliar(modelo, circ, opcoes) {
+  const s = fatiar(modelo, circ, opcoes.nFatias);
+  if (!s) return null;
+  if (opcoes.profundidadeMinima && s.profMax < opcoes.profundidadeMinima) return null;
+  const r = bishop(s.fatias);
+  if (!r || !Number.isFinite(r.fs) || r.fs <= 0) return null;
+  return { ...circ, fs: r.fs, atuante: r.atuante, x1: s.x1, x2: s.x2, profMax: s.profMax, fatias: s.fatias };
+}
+
+/**
+ * Procura o círculo de menor FS (Bishop) e calcula Spencer nos melhores.
+ * opcoes: { regiaoCentros: {x1, x2, y1, y2}, cotaTangenciaMin, cotaTangenciaMax,
+ *           nCentros, nRaios, nFatias, profundidadeMinima }
+ */
+function buscarCirculoCritico(modelo, opcoes = {}) {
+  const o = { nCentros: 12, nRaios: 10, nFatias: 30, ...opcoes };
+  const reg = o.regiaoCentros;
+  const top = [];
+  const guardar = r => {
+    if (!r) return;
+    top.push(r);
+    top.sort((a, b) => a.fs - b.fs);
+    if (top.length > 12) top.pop();
+  };
+  const varrer = (x1, x2, y1, y2, n) => {
+    for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++) {
+      const xc = x1 + (x2 - x1) * i / n, yc = y1 + (y2 - y1) * j / n;
+      for (let k = 0; k <= o.nRaios; k++) {
+        const yt = o.cotaTangenciaMin + (o.cotaTangenciaMax - o.cotaTangenciaMin) * k / o.nRaios;
+        const R = yc - yt;
+        if (R <= 0.5) continue;
+        guardar(avaliar(modelo, { xc, yc, R }, o));
+      }
+    }
+  };
+  varrer(reg.x1, reg.x2, reg.y1, reg.y2, o.nCentros);
+  // Dois refinamentos em torno do melhor centro.
+  let dx = (reg.x2 - reg.x1) / o.nCentros, dy = (reg.y2 - reg.y1) / o.nCentros;
+  for (let ref = 0; ref < 2 && top.length; ref++) {
+    const m = top[0];
+    varrer(m.xc - dx, m.xc + dx, Math.max(m.yc - dy, reg.y1 * 0.5), m.yc + dy, 8);
+    dx /= 4; dy /= 4;
+  }
+  if (!top.length) return null;
+
+  const critico = top[0];
+  let spMin = null;
+  for (const c of top.slice(0, 6)) {
+    const sp = spencer(c.fatias, c.fs);
+    if (sp && (!spMin || sp.fs < spMin.fs)) spMin = { ...sp, xc: c.xc, yc: c.yc, R: c.R };
+  }
+  const r2 = x => Math.round(x * 100) / 100;
+  return {
+    fsBishop: r2(critico.fs),
+    fsSpencer: spMin ? r2(spMin.fs) : null,
+    thetaSpencer_graus: spMin ? r2(spMin.theta_graus) : null,
+    fsMinimo: spMin ? r2(Math.min(critico.fs, spMin.fs)) : r2(critico.fs),
+    circulo: { xc: r2(critico.xc), yc: r2(critico.yc), R: r2(critico.R), xEntrada: r2(critico.x2), xSaida: r2(critico.x1), profundidadeMax: r2(critico.profMax) },
+    forcaAtuante_kN_m: r2(critico.atuante),
+    nFatias: critico.fatias.length
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Montagem de modelos a partir dos dados do app
+// ---------------------------------------------------------------------------
+
+/** Região de busca padrão para um talude de altura H entre x = 0 (pé) e x = L (crista). */
+function regiaoPadrao(H, L) {
+  return {
+    regiaoCentros: { x1: -0.5 * H, x2: L + 0.5 * H, y1: H * 1.05, y2: H * 3 + L * 0.5 },
+    cotaTangenciaMin: -1.0 * H,
+    cotaTangenciaMax: H * 0.85
+  };
+}
+
+/**
+ * Perfil de talude simples: plano à frente, talude (ou bancadas) e plano atrás.
+ * bancadas: [{ inclH, altura, berma }] de baixo para cima (inclH = H:V).
+ */
+function perfilTalude(H, bancadas, extensaoFrente, extensaoTras) {
+  const pts = [[-extensaoFrente, 0], [0, 0]];
+  let x = 0, y = 0;
+  bancadas.forEach((bk, i) => {
+    x += bk.inclH * bk.altura; y += bk.altura;
+    pts.push([x, y]);
+    if (bk.berma && i < bancadas.length - 1) { x += bk.berma; pts.push([x, y]); }
+  });
+  const L = x;
+  pts.push([L + extensaoTras, H]);
+  return { perfil: pts, L };
+}
+
+/**
+ * Cenários de estabilidade global para a solução do anteprojeto.
+ * Retorna { cenarios: [...] } com o FS de cada cenário e o modelo usado.
+ *
+ * - Situação atual (se a inclinação atual for informada): talude natural/corte
+ *   existente, sem a obra.
+ * - Após a obra: retaludamento (com as bancadas projetadas) ou muro (o muro
+ *   entra como zona rígida; os círculos que o atravessam são penalizados).
+ * - Solo grampeado / cortina atirantada: corte vertical SEM os reforços, para
+ *   indicar a força estabilizante que os grampos/tirantes devem fornecer.
+ */
+function cenariosAnteprojeto({ H, solo, q, inclinacaoAtual, chave, dims, aguaPresente, zw, fsReq, camadas }) {
+  const cam = camadas && camadas.length ? camadas : [{ cotaBase: -Infinity, solo }];
+  const ext = 3 * H + 10;
+  // Freática horizontal na cota do NA atrás da face, limitada à superfície do
+  // terreno (aflora na face do talude) e no nível do pé à frente.
+  const freaticaPlana = (cota) => aguaPresente ? [[-ext * 2, 0], [0, 0], [0.001, Math.max(cota, 0)], [ext * 4, Math.max(cota, 0)]] : null;
+  const cotaNA = aguaPresente ? H - (zw == null ? H * 0.5 : Math.max(Math.min(zw, H), 0)) : null;
+  const cenarios = [];
+
+  const rodar = (nome, modelo, H_, L_, extra = {}) => {
+    const reg = regiaoPadrao(H_, L_);
+    const r = buscarCirculoCritico(modelo, { ...reg, profundidadeMinima: Math.min(0.5, 0.1 * H_), ...extra });
+    cenarios.push({ nome, ...(r || { fsBishop: null, fsSpencer: null, fsMinimo: null }), fsRequerido: fsReq, atende: r ? r.fsMinimo >= fsReq : null, modelo });
+    return r;
+  };
+
+  // 1) Situação atual
+  if (inclinacaoAtual > 0) {
+    const inclH = 1 / Math.tan(Math.min(inclinacaoAtual, 80) * Math.PI / 180);
+    const { perfil, L } = perfilTalude(H, [{ inclH, altura: H }], ext, ext);
+    rodar('Situação atual (sem obra)', { perfil, camadas: cam, freatica: freaticaPlana(cotaNA), sobrecargas: q ? [{ x1: L, x2: L + ext, q }] : [] }, H, L);
+  }
+
+  // 2) Após a obra
+  if (chave === 'retaludamento' && dims) {
+    const nb = dims.numeroBancos, hb = H / nb;
+    const bancadas = Array.from({ length: nb }, () => ({ inclH: dims.inclH, altura: hb, berma: dims.larguraBerma }));
+    const { perfil, L } = perfilTalude(H, bancadas, ext, ext);
+    rodar('Após o retaludamento', { perfil, camadas: cam, freatica: freaticaPlana(cotaNA), sobrecargas: q ? [{ x1: L, x2: L + ext, q }] : [] }, H, L);
+  } else if (['muro-gravidade-gabiao', 'muro-gravidade-concreto', 'muro-flexao', 'solo-reforcado', 'crib-wall-vegetado'].includes(chave) && dims) {
+    const B = dims.base || dims.Lreforco || dims.largura || 0.5 * H;
+    const perfil = [[-ext, 0], [0, 0], [0.001, H], [ext * 1.5, H]];
+    const rigido = { nome: 'Estrutura de contenção', gamma: chave === 'solo-reforcado' ? solo.gamma : 22, phi: 40, coesao: chave === 'solo-reforcado' ? 100 : 500 };
+    const zonas = [{ nome: 'Muro', poligono: [[0, 0], [B, 0], [B, H + 0.01], [0, H + 0.01]], solo: rigido }];
+    rodar('Após a obra (contenção + maciço)', { perfil, camadas: cam, zonas, freatica: freaticaPlana(cotaNA), sobrecargas: q ? [{ x1: B, x2: ext * 1.5, q }] : [] }, H, B,
+      { regiaoCentros: { x1: -1.0 * H, x2: B + 1.0 * H, y1: H * 1.05, y2: H * 3 + B } });
+  } else if (chave === 'solo-grampeado' || chave === 'cortina-atirantada') {
+    const perfil = [[-ext, 0], [0, 0], [0.001, H], [ext * 1.5, H]];
+    const r = rodar('Corte vertical sem reforço (referência)', { perfil, camadas: cam, freatica: freaticaPlana(cotaNA), sobrecargas: q ? [{ x1: 0, x2: ext * 1.5, q }] : [] }, H, 0.001,
+      { regiaoCentros: { x1: -1.0 * H, x2: 1.5 * H, y1: H * 1.05, y2: H * 3 } });
+    const c = cenarios[cenarios.length - 1];
+    if (r) {
+      // Força adicional ao longo da superfície crítica para atingir o FS exigido
+      // (indicativa: os reforços devem fornecê-la além do comprimento ancorado).
+      const faltante = Math.max(fsReq * r.forcaAtuante_kN_m - r.fsBishop * r.forcaAtuante_kN_m, 0);
+      c.forcaReforcoNecessaria_kN_m = Math.round(faltante);
+    }
+    c.atende = null;
+    c.nota = 'Cenário sem reforços: os grampos/tirantes devem elevar o FS ao mínimo exigido. Verificar no projeto executivo com os reforços modelados (superfícies passando por dentro e por trás da zona reforçada).';
+  }
+
+  return { cenarios };
+}
+
+// ---------------------------------------------------------------------------
+// Desenho (SVG) da seção com o círculo crítico
+// ---------------------------------------------------------------------------
+
+function desenharCenario(c) {
+  if (!c || !c.modelo || !c.circulo) return '';
+  const m = c.modelo, ci = c.circulo;
+  const W = 760, Hp = 380, pad = 40;
+  const xs = [ci.xSaida - 4, ci.xEntrada + 4, ci.xc - 1, ci.xc + 1];
+  const x0 = Math.min(...xs), x1 = Math.max(...xs);
+  const ys = m.perfil.filter(p => p[0] >= x0 && p[0] <= x1).map(p => p[1]).concat([ci.yc - ci.R - 1, ci.yc + 1]);
+  const y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const esc = Math.min((W - 2 * pad) / (x1 - x0), (Hp - 2 * pad) / (y1 - y0));
+  const X = x => pad + (x - x0) * esc, Y = y => Hp - pad - (y - y0) * esc;
+  const f = v => Math.round(v * 10) / 10;
+  const solo = [[x0, y0]].concat(m.perfil.filter(p => p[0] > x0 && p[0] < x1), [[x1, interpolar(m.perfil, x1)], [x1, y0]]);
+  let g = `<polygon points="${[[x0, interpolar(m.perfil, x0)]].concat(solo.slice(1)).concat([[x0, y0]]).map(p => f(X(p[0])) + ',' + f(Y(p[1]))).join(' ')}" fill="#e9e2d2" stroke="#12232b" stroke-width="1.5"/>`;
+  for (const z of m.zonas || []) g += `<polygon points="${z.poligono.map(p => f(X(p[0])) + ',' + f(Y(p[1]))).join(' ')}" fill="#c9d3d6" stroke="#12232b" stroke-width="1.2"/>`;
+  if (m.freatica) g += `<polyline points="${m.freatica.filter(p => p[0] >= x0 - 1 && p[0] <= x1 + 1).map(p => f(X(Math.max(Math.min(p[0], x1), x0))) + ',' + f(Y(p[1]))).join(' ')}" fill="none" stroke="#2b7fb8" stroke-width="1.4" stroke-dasharray="6,3"/>`;
+  // arco crítico
+  const pts = [];
+  for (let i = 0; i <= 60; i++) {
+    const x = ci.xSaida + (ci.xEntrada - ci.xSaida) * i / 60;
+    pts.push([x, ci.yc - Math.sqrt(Math.max(ci.R * ci.R - (x - ci.xc) ** 2, 0))]);
+  }
+  g += `<polyline points="${pts.map(p => f(X(p[0])) + ',' + f(Y(p[1]))).join(' ')}" fill="none" stroke="#c0392b" stroke-width="2.2"/>`;
+  g += `<circle cx="${f(X(ci.xc))}" cy="${f(Y(ci.yc))}" r="3" fill="#c0392b"/>`;
+  g += `<line x1="${f(X(ci.xc))}" y1="${f(Y(ci.yc))}" x2="${f(X(pts[0][0]))}" y2="${f(Y(pts[0][1]))}" stroke="#c0392b" stroke-width="0.8" stroke-dasharray="3,3"/>`;
+  const fsTxt = `FS Bishop = ${c.fsBishop}${c.fsSpencer != null ? ` · Spencer = ${c.fsSpencer}` : ''} (mín. ${c.fsRequerido})`;
+  g += `<text x="${pad}" y="22" font-family="Segoe UI, Arial, sans-serif" font-size="13" fill="#12232b" font-weight="600">${c.nome} — ${fsTxt}</text>`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${Hp}" width="100%" style="max-width:${W}px;background:#fff">${g}</svg>`;
+}
+
+const __api = { interpolar, fatiar, bishop, spencer, buscarCirculoCritico, regiaoPadrao, perfilTalude, cenariosAnteprojeto, desenharCenario };
+if (typeof module !== 'undefined' && module.exports) module.exports = __api;
+if (typeof window !== 'undefined') window.EST = __api;
 
 })();
 // ===== lib/nbr.js =====
@@ -438,6 +878,7 @@ if (typeof window !== 'undefined') window.REF = __api;
 
 const GRAU = Math.PI / 180;
 const GEO = (typeof require !== 'undefined') ? require('./geometria') : window.GEO;
+const EST = (typeof require !== 'undefined') ? require('./estabilidade') : window.EST;
 
 // ---------------------------------------------------------------------------
 // Base normativa
@@ -1110,7 +1551,7 @@ function preDimensionar(chave, ctx, empuxos, calc) {
 // Verificações de estabilidade externa — formato do relatório
 // ---------------------------------------------------------------------------
 
-function verificarEstabilidadeExterna(chave, ctx, calc, fsGlobalReq) {
+function verificarEstabilidadeExterna(chave, ctx, calc, fsGlobalReq, eg) {
   const verif = [];
   const an = calc && calc.analise;
 
@@ -1166,16 +1607,31 @@ function verificarEstabilidadeExterna(chave, ctx, calc, fsGlobalReq) {
     });
   }
 
-  verif.push({
-    verificacao: 'Estabilidade global da encosta (ruptura profunda)',
-    norma: 'NBR 11682:2009',
-    fsCalculado: null,
-    fsMinimo: fsGlobalReq,
-    atende: null,
-    nota: chave === 'retaludamento'
-      ? 'Obrigatória — a inclinação adotada é apenas indicativa e só vale após análise por equilíbrio limite.'
-      : 'Obrigatória — análise por equilíbrio limite com superfícies circulares e não circulares englobando a contenção.'
-  });
+  const cens = eg && eg.cenarios ? eg.cenarios : [];
+  if (!cens.length) {
+    verif.push({
+      verificacao: 'Estabilidade global da encosta (ruptura profunda)',
+      norma: 'NBR 11682:2009',
+      fsCalculado: null,
+      fsMinimo: fsGlobalReq,
+      atende: null,
+      nota: 'Obrigatória — análise por equilíbrio limite com superfícies circulares e não circulares englobando a contenção.'
+    });
+  }
+  for (const c of cens) {
+    const metodo = c.fsSpencer != null ? `Bishop ${c.fsBishop} · Spencer ${c.fsSpencer}` : `Bishop ${c.fsBishop} (Spencer não convergiu)`;
+    verif.push({
+      verificacao: `Estabilidade global — ${c.nome}`,
+      norma: 'NBR 11682:2009',
+      fsCalculado: c.fsMinimo,
+      fsMinimo: fsGlobalReq,
+      atende: c.nome.startsWith('Situação atual') ? (c.fsMinimo == null ? null : c.fsMinimo >= fsGlobalReq) : c.atende,
+      nota: (c.fsMinimo == null ? 'Não foi encontrada superfície crítica válida.' : `Equilíbrio limite, superfícies circulares: ${metodo}. Círculo crítico: centro (${c.circulo.xc}; ${c.circulo.yc}) m, R = ${c.circulo.R} m, profundidade máx. ${c.circulo.profundidadeMax} m.`) +
+        (c.forcaReforcoNecessaria_kN_m != null ? ` Força estabilizante a ser fornecida pelos reforços ≈ ${c.forcaReforcoNecessaria_kN_m} kN/m.` : '') +
+        (c.nota ? ' ' + c.nota : '') +
+        ' Superfícies não circulares e parâmetros de ensaio no projeto executivo.'
+    });
+  }
 
   return verif;
 }
@@ -1348,8 +1804,43 @@ function gerarProjetoContencao(p) {
   (empuxos.avisos || []).forEach(a => notas.push(a));
   delete empuxos.avisos;
 
+  // Estabilidade global (Bishop / Spencer). No retaludamento, abate-se a
+  // inclinação até atender ao FS exigido pela NBR 11682.
+  let estabilidadeGlobal = null;
+  if (principal) {
+    const rodarEG = dims => EST.cenariosAnteprojeto({
+      H, solo, q, inclinacaoAtual: beta, chave: principal.chave, dims,
+      aguaPresente: ctx.aguaPresente, zw: ctx.zw, fsReq: fsGlobalReq
+    });
+    if (principal.chave === 'retaludamento') {
+      let dimsR = GEO.dimensoes('retaludamento', H, soloChave), eg = rodarEG(dimsR);
+      const inicial = dimsR.inclH;
+      const aposObra = r => r.cenarios[r.cenarios.length - 1];
+      const atual = eg.cenarios.filter(c => c.nome.startsWith('Situação atual'));
+      while (aposObra(eg).atende === false && dimsR.inclH < 4) {
+        dimsR = GEO.dimensoes('retaludamento', H, soloChave, { inclH: dimsR.inclH + 0.5 });
+        eg = EST.cenariosAnteprojeto({ H, solo, q, inclinacaoAtual: 0, chave: 'retaludamento', dims: dimsR, aguaPresente: ctx.aguaPresente, zw: ctx.zw, fsReq: fsGlobalReq });
+        eg.cenarios = atual.concat(eg.cenarios);
+      }
+      calcPrincipal = { dims: dimsR, inclinacaoInicialH: inicial };
+      if (dimsR.inclH > inicial) notas.push(`Retaludamento: inclinação abatida de 1V:${String(inicial).replace('.', ',')}H para 1V:${String(dimsR.inclH).replace('.', ',')}H para atingir o FS global exigido (${fsGlobalReq}).`);
+      if (aposObra(eg).atende === false) notas.push('ATENÇÃO: mesmo com inclinação 1V:4H o retaludamento não atinge o FS global exigido — avaliar drenagem profunda, bermas de equilíbrio ou solução de contenção.');
+      estabilidadeGlobal = eg;
+    } else {
+      estabilidadeGlobal = rodarEG(calcPrincipal && calcPrincipal.dims ? calcPrincipal.dims : GEO.dimensoes(principal.chave, H, soloChave));
+    }
+    const atualEG = estabilidadeGlobal.cenarios.find(c => c.nome.startsWith('Situação atual'));
+    if (atualEG && atualEG.fsMinimo != null && atualEG.fsMinimo >= fsGlobalReq) {
+      notas.push(`A encosta na situação atual já atinge o FS global exigido (FS = ${atualEG.fsMinimo} ≥ ${fsGlobalReq}). A contenção só se justifica se o projeto alterar a geometria (corte, aterro, sobrecarga) ou se houver sinais de instabilidade não representados nos parâmetros adotados.`);
+    }
+    const ap = estabilidadeGlobal.cenarios[estabilidadeGlobal.cenarios.length - 1];
+    if (ap && ap.atende === false && principal.chave !== 'retaludamento') {
+      notas.push(`ATENÇÃO: a estabilidade global após a obra (FS = ${ap.fsMinimo}) fica abaixo do mínimo exigido (${fsGlobalReq}): a ruptura passa por baixo/por trás da contenção. Aprofundar a fundação, drenar o maciço ou adotar solução ancorada.`);
+    }
+  }
+
   const dimensionamento = principal ? preDimensionar(principal.chave, ctx, empuxos, calcPrincipal) : null;
-  const verificacoes = principal ? verificarEstabilidadeExterna(principal.chave, ctx, calcPrincipal, fsGlobalReq) : [];
+  const verificacoes = principal ? verificarEstabilidadeExterna(principal.chave, ctx, calcPrincipal, fsGlobalReq, estabilidadeGlobal) : [];
 
   const normasAplicaveis = new Set(['NBR 11682:2009', 'NBR 8044:2018', 'NBR 6484:2020', 'NBR 6122:2022', 'NBR 9061:1985']);
   if (principal) principal.normas.forEach(n => normasAplicaveis.add(n));
@@ -1427,6 +1918,11 @@ function gerarProjetoContencao(p) {
       custoRelativo: `${a.custoRelativo}/5`
     })),
     verificacoesEstabilidade: verificacoes,
+    estabilidadeGlobal: estabilidadeGlobal ? {
+      metodo: 'Equilíbrio limite — Bishop Simplificado (busca em malha de centros e raios) e Spencer nos círculos críticos',
+      fsRequerido: fsGlobalReq,
+      cenarios: estabilidadeGlobal.cenarios.map(({ modelo, ...c }) => ({ ...c, svg: EST.desenharCenario({ modelo, ...c }) }))
+    } : null,
     drenagem: planoDrenagem(ctx),
     investigacoesGeotecnicas: investigacoesMinimas(ctx),
     etapasExecutivas: principal ? etapasExecutivas(principal.chave, ctx) : [],
@@ -1816,7 +2312,12 @@ function memoriaCalculo(projeto, est) {
     secao: (est.aplicavel ? '5' : '4') + '. Fator de segurança global (NBR 11682)',
     linhas: [
       { descricao: 'FS global mínimo exigido', formula: 'Tabela NBR 11682:2009', resultado: `${dc.fsGlobalReq}` },
-      { descricao: 'Estabilidade global', formula: 'Equilíbrio limite (Bishop/Spencer/Morgenstern-Price)', resultado: 'a verificar no executivo, englobando a contenção' }
+      ...(((projeto.estabilidadeGlobal && projeto.estabilidadeGlobal.cenarios) || []).map(c => ({
+        descricao: `Estabilidade global — ${c.nome}`,
+        formula: 'Bishop Simplificado (malha de círculos) e Spencer',
+        resultado: c.fsMinimo == null ? 'sem superfície válida' : `FS Bishop = ${c.fsBishop}; Spencer = ${c.fsSpencer ?? 'não convergiu'}${c.forcaReforcoNecessaria_kN_m != null ? `; força dos reforços ≈ ${c.forcaReforcoNecessaria_kN_m} kN/m` : ''}`
+      }))),
+      { descricao: 'Superfícies não circulares', formula: 'Morgenstern-Price / Spencer não circular', resultado: 'a verificar no projeto executivo, com parâmetros de ensaio' }
     ]
   });
 
@@ -2332,6 +2833,9 @@ function gerarDesenhos(projeto, executivo) {
     { id: 'planta', titulo: 'Planta de situação com drenagem', svg: plantaSituacao(dc.chave, dims, dc) },
     { id: 'drenagem', titulo: 'Detalhes de drenagem', svg: detalheDrenagem(dc) }
   ];
+  for (const c of (projeto.estabilidadeGlobal && projeto.estabilidadeGlobal.cenarios) || []) {
+    if (c.svg) pranchas.push({ id: 'estabilidade-' + pranchas.length, titulo: 'Estabilidade global — ' + c.nome, svg: c.svg });
+  }
   const arm = armacao(dc.chave, dims, dc, est);
   if (arm) pranchas.splice(1, 0, { id: 'armacao', titulo: 'Detalhe de armação', svg: arm });
   return pranchas;
